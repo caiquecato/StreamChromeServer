@@ -35,7 +35,7 @@ from subtitles import SubtitleService, ProviderError, load_settings, http_json, 
 from catalog_service import CatalogService
 from jellyfin_bridge import JellyfinBridge
 from remote_access import RemoteAccessService, is_autostart_enabled, is_loopback_client, is_private_or_loopback, render_pin_gate_html, set_autostart
-from stremio_imdb import StremioAddonManager, discover as imdb_discover, get_addon_stream, get_genres as imdb_genres, get_meta as imdb_get_meta, resolve_imdb_id
+from stremio_imdb import StremioAddonManager, discover as imdb_discover, get_addon_stream, get_genres as imdb_genres, get_meta as imdb_get_meta, resolve_imdb_id, translate_text
 from library_downloader import LibraryDownloadService
 
 class HTTPServer(ThreadingHTTPServer):
@@ -78,7 +78,7 @@ for _d in (DATA_DIR, SERVER_ROOT / 'Movies', SERVER_ROOT / 'Series'):
         pass
 SETTINGS_DAT = DATA_DIR / 'server_settings.dat'
 SUBTITLE_SETTINGS_DAT = DATA_DIR / 'subtitle_settings.dat'
-APP_VERSION = '1.1.8'
+APP_VERSION = '1.1.9'
 INTEGRATION = WindowsIntegration(APP_DIRECTORY, DATA_DIR, APP_DIRECTORY / 'app.ico')
 UPDATER = Updater(APP_DIRECTORY, DATA_DIR, APP_VERSION)
 
@@ -120,6 +120,29 @@ LANGUAGE_NAMES = {
     'eng': 'English', 'en': 'English', 'jpn': 'Japanese', 'ja': 'Japanese', 'spa': 'Spanish', 'es': 'Spanish',
     'fre': 'French', 'fr': 'French', 'ger': 'German', 'de': 'German', 'ita': 'Italian', 'it': 'Italian',
 }
+
+
+def _localize_media_item(item, lang):
+    if not isinstance(item, dict) or lang not in ('pt', 'es'):
+        return item
+    out = dict(item)
+    for field in ('overview', 'description'):
+        val = out.get(field)
+        if isinstance(val, str) and val.strip():
+            out[field] = translate_text(val, lang)
+    return out
+
+
+def _localize_media_payload(payload, lang):
+    if not isinstance(payload, dict) or lang not in ('pt', 'es'):
+        return payload
+    out = _localize_media_item(payload, lang)
+    if isinstance(out.get('featured'), dict):
+        out['featured'] = _localize_media_item(out['featured'], lang)
+    for list_key in ('hero_items', 'continue_watching', 'movies', 'series'):
+        if isinstance(out.get(list_key), list):
+            out[list_key] = [_localize_media_item(x, lang) for x in out[list_key]]
+    return out
 
 
 def _on_library_download_complete(job):
@@ -539,11 +562,14 @@ class StreamProHandler(BaseHTTPRequestHandler):
             elif parsed.path == '/tv.m3u':
                 self.handle_m3u_playlist()
             elif parsed.path == '/api/catalog':
-                self.send_json(CATALOG.get_home_catalog())
+                lang = query.get('lang', ['en'])[0][:2].lower()
+                self.send_json(_localize_media_payload(CATALOG.get_home_catalog(), lang))
             elif parsed.path == '/api/catalog/series':
-                self.send_json(CATALOG.get_series_detail(query.get('key', [''])[0]))
+                lang = query.get('lang', ['en'])[0][:2].lower()
+                self.send_json(_localize_media_payload(CATALOG.get_series_detail(query.get('key', [''])[0]), lang))
             elif parsed.path == '/api/catalog/details':
-                self.send_json(CATALOG.get_media_details(query.get('id', [''])[0], query.get('series_key', [''])[0]))
+                lang = query.get('lang', ['en'])[0][:2].lower()
+                self.send_json(_localize_media_payload(CATALOG.get_media_details(query.get('id', [''])[0], query.get('series_key', [''])[0]), lang))
             elif parsed.path == '/api/catalog/subtitle':
                 sub_path = CATALOG.resolve_sidecar_path(query.get('id', [''])[0])
                 self.send_bytes(to_vtt(sub_path.read_bytes()).encode('utf-8'), 'text/vtt; charset=utf-8')
@@ -565,6 +591,8 @@ class StreamProHandler(BaseHTTPRequestHandler):
                         raise ValueError('Could not match an IMDb title for this item.')
                     imdb_id = resolved_id
                 meta = imdb_get_meta(kind, imdb_id)
+                lang = query.get('lang', ['en'])[0][:2].lower()
+                meta = _localize_media_payload(meta, lang)
                 local_matches = CATALOG.find_local_by_imdb(imdb_id)
                 stream_id = query.get('video_id', [''])[0] or (f'{imdb_id}:1:1' if kind == 'series' else imdb_id)
                 meta['local_matches'] = local_matches
@@ -713,9 +741,10 @@ class StreamProHandler(BaseHTTPRequestHandler):
             elif path == '/api/system/firewall':
                 self.send_json(trigger_firewall_rule())
             elif path == '/api/catalog/scan':
+                lang = parse_qs(urlparse(self.path).query).get('lang', ['en'])[0][:2].lower()
                 count = CATALOG.scan(reenrich_missing=True)
                 JELLYFIN.refresh_library()
-                self.send_json({'count': count, **CATALOG.get_home_catalog()})
+                self.send_json({'count': count, **_localize_media_payload(CATALOG.get_home_catalog(), lang)})
             elif path == '/api/catalog/open':
                 rec = CATALOG.get_item_record(data.get('id'))
                 imdb_vid = rec['imdb_id']
@@ -749,6 +778,10 @@ class StreamProHandler(BaseHTTPRequestHandler):
                 self.send_json({'addons': addons})
             elif path == '/api/library/download':
                 self.send_json(LIBRARY_DOWNLOADS.enqueue_from_token(data))
+            elif path == '/api/library/download/pause':
+                self.send_json(LIBRARY_DOWNLOADS.pause(data.get('id')))
+            elif path == '/api/library/download/resume':
+                self.send_json(LIBRARY_DOWNLOADS.resume(data.get('id')))
             elif path == '/api/library/download/cancel':
                 self.send_json(LIBRARY_DOWNLOADS.cancel(data.get('id')))
             elif path == '/api/library/download/clear':

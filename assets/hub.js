@@ -2,6 +2,7 @@
     'use strict';
     const $ = id => document.getElementById(id);
     const t = key => (root.AppUI ? root.AppUI.translate(key) : key);
+    const uiLang = () => ($('uiLanguage')?.value || document.documentElement?.lang || 'en').slice(0, 2).toLowerCase();
 
     let catalogData = { movies: [], series: [], continue_watching: [], featured: null, stats: {} };
     let discoverState = { kind: 'movie', catalogKey: '', catalogs: null, genre: '', items: [], loading: false, error: '', nextSkip: 0, hasMore: false, query: '' };
@@ -133,7 +134,7 @@
     function makeMediaCard(item, { wide = false, isSeries = false, isDiscover = false, onClick, onDetails } = {}) {
         const btn = el('button', { type: 'button', className: 'media-card' + (wide ? ' wide-card' : ''), onClick });
         const thumb = el('div', { className: 'media-thumb' });
-        const imgUrl = wide ? (item.backdrop_url || item.poster_url) : (item.poster_url || item.poster || item.backdrop_url);
+        const imgUrl = item.poster_url || item.poster || item.backdrop_url;
         if (imgUrl) {
             const img = el('img', { src: imgUrl, alt: item.title || '', loading: 'lazy' });
             img.addEventListener('error', () => {
@@ -327,7 +328,8 @@
 
     async function loadCatalog() {
         try {
-            const data = await callApi('/api/catalog');
+            const lang = uiLang();
+            const data = await callApi('/api/catalog' + (lang !== 'en' ? `?lang=${encodeURIComponent(lang)}` : ''));
             catalogData = data;
             localImdbSet = new Set([
                 ...(data.movies || []).map(m => m.imdb_id).filter(Boolean),
@@ -342,9 +344,11 @@
 
     async function rescanLibrary() {
         try {
-            const data = await callApi('/api/catalog/scan', {});
+            const lang = uiLang();
+            const data = await callApi('/api/catalog/scan' + (lang !== 'en' ? `?lang=${encodeURIComponent(lang)}` : ''), {});
             catalogData = data;
             renderCatalog();
+            setTimeout(loadCatalog, 3500);
         } catch {}
     }
 
@@ -618,15 +622,21 @@
         openModal(item.title || t('Details'), [el('p', { className: 'notice', text: t('Loading details…') })], 'details');
         try {
             const isSeries = item.kind === 'series' || (!item.id && item.series_key);
-            const qs = isSeries
+            const lang = uiLang();
+            const qs = (isSeries
                 ? `series_key=${encodeURIComponent(item.series_key)}`
-                : `id=${encodeURIComponent(item.id)}`;
+                : `id=${encodeURIComponent(item.id)}`) + (lang !== 'en' ? `&lang=${encodeURIComponent(lang)}` : '');
             const d = await callApi('/api/catalog/details?' + qs);
 
             const ratingPills = [];
-            if (d.imdb_rating) ratingPills.push(el('span', { className: 'rating-pill' }, [el('span', { text: 'IMDb' }), `${d.imdb_rating} / 10`]));
-            if (d.rt_critics) ratingPills.push(el('span', { className: 'rating-pill' }, [el('span', { text: t('Rotten Tomatoes (Critics)') }), d.rt_critics]));
-            if (d.rt_audience) ratingPills.push(el('span', { className: 'rating-pill' }, [el('span', { text: t('Rotten Tomatoes (Audience)') }), d.rt_audience]));
+            if (d.imdb_rating) {
+                ratingPills.push(d.imdb_id
+                    ? el('a', { className: 'rating-pill rating-pill-link', href: `https://www.imdb.com/title/${encodeURIComponent(d.imdb_id)}/`, target: '_blank', rel: 'noopener noreferrer' }, [el('span', { text: 'IMDb' }), `${d.imdb_rating} / 10`])
+                    : el('span', { className: 'rating-pill' }, [el('span', { text: 'IMDb' }), `${d.imdb_rating} / 10`]));
+            }
+            const rtUrl = `https://www.rottentomatoes.com/search?search=${encodeURIComponent(d.title || '')}`;
+            if (d.rt_critics) ratingPills.push(el('a', { className: 'rating-pill rating-pill-link', href: rtUrl, target: '_blank', rel: 'noopener noreferrer' }, [el('span', { text: t('Rotten Tomatoes (Critics)') }), d.rt_critics]));
+            if (d.rt_audience) ratingPills.push(el('a', { className: 'rating-pill rating-pill-link', href: rtUrl, target: '_blank', rel: 'noopener noreferrer' }, [el('span', { text: t('Rotten Tomatoes (Audience)') }), d.rt_audience]));
 
             const primaryBtn = isSeries
                 ? el('button', { type: 'button', className: 'btn btn-play', text: t('Episodes'), onClick: () => openSeriesModal(d.series_key) })
@@ -761,7 +771,7 @@
             return;
         }
 
-        const hasFinished = downloadJobs.some(j => !['queued', 'downloading'].includes(j.state));
+        const hasFinished = downloadJobs.some(j => !['queued', 'downloading', 'paused'].includes(j.state));
         const headerBar = el('div', { className: 'hub-section-head' }, [
             el('span', { className: 'notice', text: t('Saved to your library and indexed in Catalog + Jellyfin.') }),
             hasFinished ? el('button', {
@@ -777,6 +787,7 @@
             const pct = job.state === 'complete' ? 100 : (job.total > 0 ? Math.min(99, Math.round((job.downloaded / job.total) * 100)) : 0);
             const stateLabel = job.state === 'queued' ? t('Queued')
                 : job.state === 'downloading' ? t('Downloading')
+                : job.state === 'paused' ? t('Paused')
                 : job.state === 'complete' ? t('Downloaded')
                 : job.state === 'cancelled' ? t('Cancelled')
                 : t('Failed');
@@ -784,20 +795,43 @@
             const etaText = job.state === 'downloading' && job.eta ? `ETA ${fmtEta(job.eta)}` : '';
             const sizeText = job.total > 0 ? `${fmtBytes(job.downloaded)} / ${fmtBytes(job.total)}` : fmtBytes(job.downloaded);
 
-            const actionBtn = (job.state === 'queued' || job.state === 'downloading')
-                ? el('button', {
+            const jobActions = [];
+            if (job.state === 'queued' || job.state === 'downloading') {
+                jobActions.push(el('button', {
+                    type: 'button', className: 'btn btn-vlc', text: t('Pause'),
+                    onClick: async () => {
+                        await callApi('/api/library/download/pause', { id: job.id });
+                        refreshLibraryDownloads();
+                    },
+                }));
+                jobActions.push(el('button', {
                     type: 'button', className: 'btn btn-vlc', text: t('Cancel'),
                     onClick: async () => {
                         await callApi('/api/library/download/cancel', { id: job.id });
                         refreshLibraryDownloads();
                     },
-                })
-                : (job.state === 'complete' && job.catalog_item_id)
-                    ? el('button', {
-                        type: 'button', className: 'btn btn-play', text: t('Watch downloaded'),
-                        onClick: () => { closeModal(); playCatalogItem(job.catalog_item_id, 0); },
-                    })
-                    : null;
+                }));
+            } else if (job.state === 'paused' || job.state === 'failed') {
+                jobActions.push(el('button', {
+                    type: 'button', className: 'btn btn-play', text: t('Resume'),
+                    onClick: async () => {
+                        await callApi('/api/library/download/resume', { id: job.id });
+                        refreshLibraryDownloads();
+                    },
+                }));
+                jobActions.push(el('button', {
+                    type: 'button', className: 'btn btn-vlc', text: t('Cancel'),
+                    onClick: async () => {
+                        await callApi('/api/library/download/cancel', { id: job.id });
+                        refreshLibraryDownloads();
+                    },
+                }));
+            } else if (job.state === 'complete' && job.catalog_item_id) {
+                jobActions.push(el('button', {
+                    type: 'button', className: 'btn btn-play', text: t('Watch downloaded'),
+                    onClick: () => { closeModal(); playCatalogItem(job.catalog_item_id, 0); },
+                }));
+            }
 
             return el('div', { className: 'dl-job-card' }, [
                 el('div', { className: 'dl-job-top' }, [
@@ -805,7 +839,7 @@
                         el('div', { className: 'episode-row-title', text: `${job.title}${job.subtitle ? ` · ${job.subtitle}` : ''}` }),
                         el('div', { className: 'stream-filename', text: job.rel_path }),
                     ]),
-                    actionBtn || el('span', { className: 'stream-tag', text: stateLabel }),
+                    jobActions.length ? el('div', { className: 'dl-job-actions' }, jobActions) : el('span', { className: 'stream-tag', text: stateLabel }),
                 ]),
                 el('div', { className: 'dl-progress-bar' }, [
                     el('div', { className: 'dl-progress-fill', style: `width:${pct}%` }),
@@ -821,7 +855,7 @@
     }
 
     async function openDownloadsModal() {
-        openModal(t('Library downloads'), [el('p', { className: 'notice', text: t('Loading downloads…') })], 'downloads');
+        openModal(t('Downloads'), [el('p', { className: 'notice', text: t('Loading downloads…') })], 'downloads');
         await refreshLibraryDownloads();
         if (activeModalType === 'downloads') renderDownloadsModalBody();
     }
@@ -937,6 +971,7 @@
         openModal(t('Discover'), [el('p', { className: 'notice', text: t('Loading IMDb & Stremio metadata…') })], 'imdb');
         try {
             const params = new URLSearchParams({ kind, id: imdbId || '', streams: '0' });
+            if (uiLang() !== 'en') params.set('lang', uiLang());
             if (fallbackTitle) params.set('title', fallbackTitle);
             if (fallbackYear) params.set('year', fallbackYear);
             const meta = await callApi('/api/imdb/meta?' + params);
@@ -1474,7 +1509,7 @@
         refreshLibraryDownloads();
 
         root.addEventListener('streamchrome:preferences', () => {
-            if (currentView === 'catalog') renderCatalog();
+            if (currentView === 'catalog') loadCatalog();
             else if (currentView === 'discover') renderDiscover();
         });
         root.addEventListener('keydown', e => {

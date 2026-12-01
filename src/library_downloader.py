@@ -615,13 +615,14 @@ class LibraryDownloadService:
                     break
 
             if cancel_ev.is_set():
+                paused = bool(job.get('pause_requested'))
                 try:
-                    if not job.get('preserve_partial') and part.exists():
+                    if not paused and not job.get('preserve_partial') and part.exists():
                         part.unlink()
                 except OSError:
                     pass
                 with self._lock:
-                    job.update(state='cancelled', speed=0, eta=None)
+                    job.update(state='paused' if paused else 'cancelled', speed=0, eta=None)
                 return
 
             part.replace(target)
@@ -632,16 +633,21 @@ class LibraryDownloadService:
                 self.on_complete(dict(job))
         except urllib.error.HTTPError as err:
             with self._lock:
-                job.update(state='cancelled' if cancel_ev.is_set() else 'failed', speed=0, eta=None, error=f'HTTP {err.code}')
+                if cancel_ev.is_set():
+                    next_state = 'paused' if job.get('pause_requested') else 'cancelled'
+                else:
+                    next_state = 'failed'
+                job.update(state=next_state, speed=0, eta=None, error='' if cancel_ev.is_set() else f'HTTP {err.code}')
         except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ssl.SSLError, OSError, ValueError) as err:
             if cancel_ev.is_set():
+                paused = bool(job.get('pause_requested'))
                 try:
-                    if not job.get('preserve_partial') and part.exists():
+                    if not paused and not job.get('preserve_partial') and part.exists():
                         part.unlink()
                 except OSError:
                     pass
                 with self._lock:
-                    job.update(state='cancelled', speed=0, eta=None)
+                    job.update(state='paused' if paused else 'cancelled', speed=0, eta=None)
             else:
                 with self._lock:
                     job.update(state='failed', speed=0, eta=None, error=str(err)[:160] or 'Download failed.')
@@ -684,13 +690,63 @@ class LibraryDownloadService:
             job = self._jobs.get(target_id)
             if not job:
                 raise ValueError('Download job not found.')
-            if job['state'] in ('queued', 'downloading'):
+            if job['state'] in ('queued', 'downloading', 'paused'):
+                job['pause_requested'] = False
+                job['preserve_partial'] = False
                 job['cancel_event'].set()
-                if job['state'] == 'queued':
-                    job['state'] = 'cancelled'
+                if job['state'] in ('queued', 'paused'):
+                    part = job['target_path'].with_name(job['target_path'].name + '.part')
+                    try:
+                        if part.exists():
+                            part.unlink()
+                    except OSError:
+                        pass
+                    job.update(state='cancelled', speed=0, eta=None)
+            return self._serialize(job)
+
+    def pause(self, job_id):
+        target_id = str(job_id or '').strip()
+        sockets = []
+        with self._lock:
+            job = self._jobs.get(target_id)
+            if not job:
+                raise ValueError('Download job not found.')
+            if job['state'] in ('queued', 'downloading'):
+                job['pause_requested'] = True
+                job['preserve_partial'] = True
+                job['cancel_event'].set()
+                job.update(state='paused', speed=0, eta=None)
+                if job.get('active_socket') is not None:
+                    sockets.append(job['active_socket'])
+                for s in job.get('active_sockets') or ():
+                    sockets.append(s)
+            res = self._serialize(job)
+        for sock in sockets:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        return res
+
+    def resume(self, job_id):
+        target_id = str(job_id or '').strip()
+        with self._lock:
+            if self._closing:
+                raise ValueError('Download service is shutting down.')
+            job = self._jobs.get(target_id)
+            if not job:
+                raise ValueError('Download job not found.')
+            if job['state'] not in ('paused', 'failed'):
+                return self._serialize(job)
+            job['cancel_event'] = threading.Event()
+            job['pause_requested'] = False
+            job['preserve_partial'] = False
+            job['error'] = ''
+            job.update(state='queued', speed=0, eta=None)
+            self._executor.submit(self._run_job, job)
             return self._serialize(job)
 
     def clear_finished(self):
         with self._lock:
-            self._jobs = {k: v for k, v in self._jobs.items() if v['state'] in ('queued', 'downloading')}
+            self._jobs = {k: v for k, v in self._jobs.items() if v['state'] in ('queued', 'downloading', 'paused')}
             return []

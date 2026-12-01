@@ -44,6 +44,35 @@ _LANG_RULES = (
 _RES_RE = re.compile(r'\b(2160p|4k|uhd|1080p|720p|480p)\b', re.I)
 
 
+_TRANSLATE_CACHE = {}
+_TRANSLATE_LOCK = threading.Lock()
+
+
+def translate_text(text, target_lang='en'):
+    raw = str(text or '').strip()
+    lang = str(target_lang or 'en').strip().lower()[:2]
+    if not raw or lang not in ('pt', 'es'):
+        return raw
+    key = (lang, raw)
+    with _TRANSLATE_LOCK:
+        cached = _TRANSLATE_CACHE.get(key)
+    if cached is not None:
+        return cached
+    try:
+        url = f'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl={lang}&dt=t&q={quote(raw)}'
+        req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
+        with urlopen_resilient(req, timeout=4) as resp:
+            data = json.loads(resp.read(65536).decode('utf-8'))
+        translated = ''.join(seg[0] for seg in (data[0] or []) if seg and seg[0]).strip() or raw
+    except (urllib.error.URLError, ValueError, OSError, TimeoutError, TypeError):
+        return raw
+    with _TRANSLATE_LOCK:
+        if len(_TRANSLATE_CACHE) > 2000:
+            _TRANSLATE_CACHE.clear()
+        _TRANSLATE_CACHE[key] = translated
+    return translated
+
+
 def _detect_audio_languages(text):
     audio_part = re.split(r'\bsub(?:titles|s)?\s*:', str(text or ''), maxsplit=1, flags=re.I)[0]
     return [label for label, pat in _LANG_RULES if pat.search(audio_part)]

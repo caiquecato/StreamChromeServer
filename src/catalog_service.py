@@ -486,6 +486,21 @@ class CatalogService:
                         pass
             except (OSError, ValueError):
                 pass
+            if not info['poster_file']:
+                sg_title = re.sub(r'\s+', ' ', str(info.get('title') or clean_q)).strip()
+                if sg_title:
+                    sg_first = next((c.lower() for c in sg_title if c.isalnum()), 'x')
+                    try:
+                        sg_data = _http_get_json(f'https://v3.sg.media-imdb.com/suggestion/{sg_first}/{quote(sg_title)}.json')
+                        sg_hit = next((d for d in sg_data.get('d', []) if str(d.get('id') or '') == info['imdb_id']), None)
+                        img_url = str(((sg_hit or {}).get('i') or {}).get('imageUrl') or '')
+                        if img_url.startswith('https://'):
+                            sized = re.sub(r'\._V1_.*\.jpg$', '._V1_UX600_.jpg', img_url)
+                            poster_name = f'{cache_key}.jpg'
+                            (self.posters_dir / poster_name).write_bytes(_http_get_bytes(sized, timeout=10))
+                            info['poster_file'] = poster_name
+                    except (OSError, ValueError):
+                        pass
             rt_c, rt_a = self._fetch_rotten_tomatoes(info['imdb_id'], query, year, kind == 'episode')
             info['rt_critics'] = rt_c
             info['rt_audience'] = rt_a
