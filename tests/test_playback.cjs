@@ -6,10 +6,10 @@ function element(id){if(!elements.has(id))elements.set(id,{value:'',textContent:
  addEventListener(name,fn){if(id==='mainVideo')events.set(name,fn);},
  replaceChildren(...items){this.options=items;},add(option){this.options.push(option);}});return elements.get(id);}
 let finishInspection,inspectCount=0;
-const playbackBodies=[];
+const playbackBodies=[],hlsStartBodies=[];
 const inspection=new Promise(resolve=>finishInspection=resolve);
 const context=vm.createContext({document:{getElementById:element},window:{addEventListener(){}},console,Option:class{constructor(label,value){this.textContent=label;this.value=value;}setAttribute(){}},URLSearchParams,PlayerHelpers:require('../assets/player_helpers.js'),setTimeout,clearTimeout,
- fetch:async(url,options)=>{if(url.includes('/api/inspect')){inspectCount++;return inspection;}if(url.includes('/api/playback')){playbackBodies.push(JSON.parse(options.body));return {ok:true,json:async()=>({start:0})};}return {ok:true,json:async()=>({})};}});
+ fetch:async(url,options)=>{if(url.includes('/api/inspect')){inspectCount++;return inspection;}if(url.includes('/api/hls/start')){hlsStartBodies.push(JSON.parse(options.body));return {ok:true,json:async()=>({session_id:'hls123',playlist_url:'/api/hls/hls123/index.m3u8',start:2})};}if(url.includes('/api/hls/stop')){return {ok:true,json:async()=>({stopped:true})};}if(url.includes('/api/playback')){playbackBodies.push(JSON.parse(options.body));return {ok:true,json:async()=>({start:0})};}return {ok:true,json:async()=>({})};}});
 context.document.documentElement={dataset:{}};context.document.body={dataset:{}};context.document.querySelectorAll=()=>[];
 context.AppUI=require('../assets/appearance.js').createController({document:context.document,storage:null,i18n:require('../assets/i18n.js'),optionConstructor:context.Option});
 vm.runInContext(script,context);
@@ -40,9 +40,26 @@ vm.runInContext(script,context);
  element('mainVideo').paused=true;context.resetOverlayTimer();
  assert.equal(element('playerWrapper').dataset.cursorHidden,'false');
  context.setTimeout=previousTimeout;
- context.MediaSource={isTypeSupported:m=>m.includes('hvc1.2.4.L153.B0')||m.includes('hvc1.1.6.L153.B0')};
- assert.equal(context.pickMseMime('hevc',false),'video/mp4; codecs="hvc1.2.4.L153.B0, mp4a.40.2"');
- delete context.MediaSource;
+ let lastHls=null;
+ context.Hls=class{
+  static isSupported(){return true;}
+  static Events={MANIFEST_PARSED:'manifestParsed',ERROR:'error'};
+  static ErrorTypes={NETWORK_ERROR:'networkError',MEDIA_ERROR:'mediaError'};
+  constructor(opts){this.options=opts;this.handlers={};this.destroyed=false;lastHls=this;}
+  on(ev,fn){this.handlers[ev]=fn;}
+  loadSource(src){this.source=src;}
+  attachMedia(el){this.media=el;}
+  destroy(){this.destroyed=true;}
+ };
+ await context.startPlayback(5.5);
+ assert.equal(hlsStartBodies[hlsStartBodies.length-1].t,5.5);
+ assert.equal(lastHls.source,'/api/hls/hls123/index.m3u8');
+ assert.equal(lastHls.options.startPosition,3.5,'hls.js must start at keyframe offset without double-seek');
+ assert.equal(vm.runInContext('pendingSeekWithinStream',context),0,'pendingSeekWithinStream cleared for hls.js');
+ context.stopHlsStream(false);
+ assert.ok(lastHls.destroyed,'stopHlsStream destroys active Hls instance');
+ delete context.Hls;
+ await context.startPlayback(0);
  const vmDate=vm.runInContext('Date',context),prevDateNow=vmDate.now,prevClearTimeout=context.clearTimeout;
  let fakeNow=100000,scheduled=null;
  vmDate.now=()=>fakeNow;
@@ -66,5 +83,5 @@ vm.runInContext(script,context);
  assert.ok(playbackBodies.length>beforeReconnects,'heartbeat must reconnect frozen stream');
  assert.equal(playbackBodies[playbackBodies.length-1].t,4.55);
  vmDate.now=prevDateNow;context.setTimeout=previousTimeout;context.clearTimeout=prevClearTimeout;
- console.log('Inspecao concorrente, MIME HEVC 10-bit e heartbeat anti-travamento verificados.');
+ console.log('Inspecao concorrente, sessao HLS e heartbeat anti-travamento verificados.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

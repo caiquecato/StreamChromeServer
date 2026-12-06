@@ -30,6 +30,7 @@ if __name__ == '__main__' and '--apply-update' in sys.argv:
 from process_guard import attach_to_server, run_managed
 from windows_integration import WindowsIntegration
 from app_updates import Updater
+from hls_service import HlsSessionManager, build_input_and_codec_args
 from downloads import DownloadService
 from subtitles import SubtitleService, ProviderError, load_settings, http_json, http_bytes, to_vtt, guess_search
 from catalog_service import CatalogService
@@ -78,7 +79,7 @@ for _d in (DATA_DIR, SERVER_ROOT / 'Movies', SERVER_ROOT / 'Series'):
         pass
 SETTINGS_DAT = DATA_DIR / 'server_settings.dat'
 SUBTITLE_SETTINGS_DAT = DATA_DIR / 'subtitle_settings.dat'
-APP_VERSION = '1.1.12'
+APP_VERSION = '1.1.13'
 STREAM_PROCS_LOCK = threading.Lock()
 ACTIVE_STREAM_PROCS = {}
 INTEGRATION = WindowsIntegration(APP_DIRECTORY, DATA_DIR, APP_DIRECTORY / 'app.ico')
@@ -108,6 +109,7 @@ ADDONS = StremioAddonManager(SETTINGS_DAT)
 JELLYFIN = JellyfinBridge(ENGINE_DIR / 'jellyfin', FFMPEG_BIN, DATA_DIR / 'jellyfin_link.json', SETTINGS_DAT, port=8096,
                           runtime_dir=None if DATA_DIR == ENGINE_DIR / 'data' else DATA_DIR / 'jellyfin')
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' else 0
+HLS = HlsSessionManager(FFMPEG_BIN, attach_to_server, NO_WINDOW)
 VIDEO_EXTENSIONS = {'.mp4', '.mkv', '.avi', '.mov', '.m4v', '.webm', '.ts', '.m2ts', '.mpg', '.mpeg', '.wmv'}
 LOCAL_FILES = OrderedDict()
 LOCAL_IMDB = OrderedDict()
@@ -344,38 +346,11 @@ def detect_nvenc():
 
 
 def build_stream_command(source, metadata, seek, audio='', compatibility=False, max_height=0, use_nvenc=False):
-    cmd = [FFMPEG_BIN, '-nostdin', '-hide_banner', '-loglevel', 'error', '-fflags', '+genpts+discardcorrupt', '-ss', str(seek)]
-    if str(source).startswith(('http://', 'https://')):
-        cmd += ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5']
-    if metadata.get('headers'): cmd += ['-headers', metadata['headers']]
-    cmd += ['-i', source]
-    if metadata.get('audio_url'):
-        cmd += ['-ss', str(seek)]
-        if metadata.get('audio_headers'): cmd += ['-headers', metadata['audio_headers']]
-        cmd += ['-i', metadata['audio_url']]
-    cmd += ['-map', '0:v:0']
-    if audio:
-        if not audio.isdigit() or int(audio) not in [item['index'] for item in metadata['audio_tracks']]:
-            raise ValueError('Invalid audio track.')
-        cmd += ['-map', '1:a:0' if metadata.get('audio_url') else '0:' + audio]
-    else:
-        cmd += ['-map', '1:a:0' if metadata.get('audio_url') else '0:a:0?']
-    force_transcode = compatibility or int(max_height or 0) > 0
-    if metadata['video_codec'] in ('h264', 'hevc', 'av1') and not force_transcode:
-        # Preserve the same pre-roll for audio and copied video after input seeking.
-        for index in reversed([i for i, value in enumerate(cmd) if value == '-ss']):
-            cmd.insert(index, '-noaccurate_seek')
-        cmd += ['-c:v', 'copy']
-        if metadata['video_codec'] == 'hevc':
-            cmd += ['-tag:v', 'hvc1']
-    else:
-        if int(max_height or 0) > 0:
-            cmd += ['-vf', f"scale=-2:'min(ih,{int(max_height)})'"]
-        if use_nvenc:
-            cmd += ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '23', '-pix_fmt', 'yuv420p']
-        else:
-            cmd += ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p']
-    cmd += ['-c:a', 'aac', '-b:a', '192k', '-ac', '2', '-sn', '-dn', '-map_chapters', '-1', '-avoid_negative_ts', 'make_zero', '-max_muxing_queue_size', '2048', '-flush_packets', '1', '-f', 'mp4', '-movflags', 'frag_keyframe+empty_moov+default_base_moof', 'pipe:1']
+    cmd = build_input_and_codec_args(
+        FFMPEG_BIN, source, metadata, seek,
+        audio=audio, compatibility=compatibility, max_height=max_height, use_nvenc=use_nvenc,
+    )
+    cmd += ['-flush_packets', '1', '-f', 'mp4', '-movflags', 'frag_keyframe+empty_moov+default_base_moof', 'pipe:1']
     return cmd
 
 
@@ -552,7 +527,7 @@ class StreamProHandler(BaseHTTPRequestHandler):
         try:
             if parsed.path in ('/', '/index.html'):
                 self.serve_asset()
-            elif parsed.path in ('/player_helpers.js', '/player.css', '/layouts.css', '/appearance.js', '/i18n.js', '/presentation.js', '/downloads.js', '/hub.css', '/hub.js', '/series.css', '/season_queue.js', '/settings.js', '/settings.css', '/qrcode.js', '/manifest.webmanifest'):
+            elif parsed.path in ('/player_helpers.js', '/player.css', '/layouts.css', '/appearance.js', '/i18n.js', '/presentation.js', '/downloads.js', '/hls.min.js', '/hub.css', '/hub.js', '/series.css', '/season_queue.js', '/settings.js', '/settings.css', '/qrcode.js', '/manifest.webmanifest'):
                 self.serve_asset(parsed.path[1:])
             elif parsed.path.startswith('/api/poster/'):
                 poster_file = unquote(parsed.path[len('/api/poster/'):])
@@ -675,6 +650,14 @@ class StreamProHandler(BaseHTTPRequestHandler):
                         if addon_info.get('episode'):
                             suggestion['episode'] = str(addon_info['episode'])
                 self.send_json({**{k:v for k,v in metadata.items() if k not in ('headers','audio_url','audio_headers','title')}, 'filename': filename, 'subtitles': stremio_subs, 'suggestion': suggestion})
+            elif parsed.path.startswith('/api/hls/'):
+                parts = parsed.path[len('/api/hls/'):].split('/', 1)
+                result = HLS.read_file(parts[0], parts[1]) if len(parts) == 2 else None
+                if result is None:
+                    self.send_json({'error': 'HLS resource not found.'}, 404)
+                else:
+                    content, content_type, cache = result
+                    self.send_bytes(content, content_type, cache=cache)
             elif parsed.path == '/stream':
                 self.handle_stream(query)
             elif parsed.path == '/api/subtitles/vtt':
@@ -845,6 +828,27 @@ class StreamProHandler(BaseHTTPRequestHandler):
                 metadata = probe_media(source)
                 copied = metadata['video_codec'] in ('h264', 'hevc', 'av1') and not data.get('compatibility', False) and int(data.get('max_height') or 0) <= 0
                 self.send_json({'start': seek_start(source, requested) if copied else requested})
+            elif path == '/api/hls/start':
+                source = resolve_target_url(str(data.get('url', '')))
+                requested = float(data.get('t', 0))
+                if not math.isfinite(requested) or requested < 0:
+                    raise ValueError('Invalid playback position.')
+                metadata = probe_media(source)
+                raw_max_h = str(data.get('maxh') if data.get('maxh') is not None else (data.get('max_height') or '0'))
+                max_h = int(raw_max_h) if raw_max_h.isdigit() else 0
+                compat = bool(data.get('compat', False))
+                audio = str(data.get('a', '') or '')
+                copied = metadata['video_codec'] in ('h264', 'hevc', 'av1') and not compat and max_h <= 0
+                start = seek_start(source, requested) if copied else requested
+                client_key = str((self.client_address or ('local',))[0])
+                session = HLS.start_session(
+                    client_key, source, metadata, requested,
+                    audio=audio, compatibility=compat, max_height=max_h, use_nvenc=detect_nvenc(),
+                )
+                session['start'] = start
+                self.send_json(session)
+            elif path == '/api/hls/stop':
+                self.send_json(HLS.stop_session(str(data.get('session_id', '') or '')))
             elif path == '/api/settings':
                 self.send_json(SUBTITLES.configure(data))
             elif path == '/api/subtitles/search':
@@ -1011,7 +1015,7 @@ class StreamProHandler(BaseHTTPRequestHandler):
 
 
 def stop_services():
-    for service, method in ((LIBRARY_DOWNLOADS, 'shutdown'), (DOWNLOADS, 'shutdown'), (REMOTE, 'stop'), (JELLYFIN, 'stop')):
+    for service, method in ((HLS, 'shutdown'), (LIBRARY_DOWNLOADS, 'shutdown'), (DOWNLOADS, 'shutdown'), (REMOTE, 'stop'), (JELLYFIN, 'stop')):
         try:
             getattr(service, method)()
         except (OSError, RuntimeError):

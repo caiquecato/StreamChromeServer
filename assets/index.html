@@ -245,158 +245,78 @@
     </div>
 </div>
 
-<script src="/i18n.js"></script><script src="/appearance.js"></script><script src="/player_helpers.js"></script>
+<script src="/hls.min.js"></script><script src="/i18n.js"></script><script src="/appearance.js"></script><script src="/player_helpers.js"></script>
 <script>
     async function exitPlayer() {
         if (!await StreamSettings.confirmExit()) return;
-        try { await api('/api/shutdown', {}); video.pause(); document.body.textContent = AppUI.translate('Player stopped. You can close this tab.'); }
+        try { stopHlsStream(true); await api('/api/shutdown', {}); video.pause(); document.body.textContent = AppUI.translate('Player stopped. You can close this tab.'); }
         catch { notice('playerStatus', 'Could not stop the player. Use Exit in the system tray.', true); }
     }
     const $ = id => document.getElementById(id);
-    let currentVideoCodec = '', mseAbort = null, mseObjectUrl = '';
-    function stopMseStream() {
-        if (mseAbort) { try { mseAbort.abort(); } catch {} mseAbort = null; }
-        if (mseObjectUrl) { try { URL.revokeObjectURL(mseObjectUrl); } catch {} mseObjectUrl = ''; }
-    }
-    window.addEventListener('pagehide', stopMseStream);
-    window.addEventListener('streamchrome:source-changing', stopMseStream);
-    function pickMseMime(codec, forceH264) {
-        if (typeof MediaSource === 'undefined' || typeof MediaSource.isTypeSupported !== 'function') return '';
-        const c = forceH264 ? 'h264' : String(codec || '').toLowerCase();
-        const candidates = c === 'hevc'
-            ? [
-                'video/mp4; codecs="hvc1.2.4.L153.B0, mp4a.40.2"',
-                'video/mp4; codecs="hvc1.1.6.L153.B0, mp4a.40.2"',
-                'video/mp4; codecs="hev1.2.4.L153.B0, mp4a.40.2"',
-                'video/mp4; codecs="hev1.1.6.L153.B0, mp4a.40.2"',
-            ]
-            : c === 'av1'
-                ? ['video/mp4; codecs="av01.0.08M.08, mp4a.40.2"']
-                : ['video/mp4; codecs="avc1.640028, mp4a.40.2"', 'video/mp4; codecs="avc1.42E01E, mp4a.40.2"'];
-        return candidates.find(m => MediaSource.isTypeSupported(m)) || '';
-    }
-    function attachMseStream(streamUrl, mime, generation) {
-        stopMseStream();
-        const ms = new MediaSource();
-        const ctrl = new AbortController();
-        mseAbort = ctrl;
-        mseObjectUrl = URL.createObjectURL(ms);
-        video.src = mseObjectUrl;
-        ms.addEventListener('sourceopen', async () => {
-            if (generation !== playbackGeneration || ctrl.signal.aborted) return;
-            let sb;
-            try { sb = ms.addSourceBuffer(mime); } catch {
-                stopMseStream();
-                video.src = streamUrl;
-                return;
-            }
-            const waitUpdate = () => (ms.readyState !== 'open' || !sb.updating)
-                ? Promise.resolve()
-                : new Promise(r => {
-                    const done = () => {
-                        sb.removeEventListener('updateend', done);
-                        sb.removeEventListener('error', done);
-                        sb.removeEventListener('abort', done);
-                        r();
-                    };
-                    sb.addEventListener('updateend', done, { once: true });
-                    sb.addEventListener('error', done, { once: true });
-                    sb.addEventListener('abort', done, { once: true });
-                });
-            const bufferedAhead = () => {
-                for (let i = 0; i < video.buffered.length; i++) {
-                    if (video.buffered.start(i) <= video.currentTime + 0.5 && video.buffered.end(i) >= video.currentTime) {
-                        return video.buffered.end(i) - video.currentTime;
-                    }
-                }
-                return 0;
-            };
-            const removeRange = async (start, end) => {
-                if (ms.readyState !== 'open' || end <= start) return;
-                await waitUpdate();
-                if (ms.readyState !== 'open') return;
-                try { sb.remove(start, end); await waitUpdate(); } catch {}
-            };
+    let currentVideoCodec = '', activeHls = null, activeHlsSessionId = '';
+    function stopHlsStream(notifyServer = true) {
+        if (activeHls) { try { activeHls.destroy(); } catch {} activeHls = null; }
+        const sid = activeHlsSessionId;
+        activeHlsSessionId = '';
+        if (notifyServer && sid && typeof fetch === 'function') {
             try {
-                const resp = await fetch(streamUrl, { signal: ctrl.signal });
-                if (!resp.ok || !resp.body) throw new Error('HTTP ' + resp.status);
-                const reader = resp.body.getReader();
-                while (!ctrl.signal.aborted && generation === playbackGeneration && ms.readyState === 'open') {
-                    while (!ctrl.signal.aborted && generation === playbackGeneration && ms.readyState === 'open' && bufferedAhead() > 12) {
-                        await new Promise(r => setTimeout(r, 350));
-                    }
-                    if (ctrl.signal.aborted || generation !== playbackGeneration || ms.readyState !== 'open') break;
-                    if (video.currentTime > 12 && sb.buffered.length > 0 && sb.buffered.start(0) < video.currentTime - 6) {
-                        await removeRange(0, video.currentTime - 6);
-                    }
-                    const { done, value } = await reader.read();
-                    if (done) {
-                        await waitUpdate();
-                        const pos = baseSeekSeconds + (video.currentTime || 0);
-                        if (movieTotalDuration > 30 && pos < movieTotalDuration - 15) {
-                            while (!ctrl.signal.aborted && generation === playbackGeneration && bufferedAhead() >= 2) {
-                                await new Promise(r => setTimeout(r, 250));
-                            }
-                            if (!ctrl.signal.aborted && generation === playbackGeneration && streamRecoveryCount < 6) {
-                                streamRecoveryCount++;
-                                notice('playerStatus', 'Reconnecting stream…');
-                                startPlayback(baseSeekSeconds + (video.currentTime || 0));
-                            }
-                        } else if (ms.readyState === 'open') {
-                            try { ms.endOfStream(); } catch {}
-                        }
-                        break;
-                    }
-                    if (!value || !value.byteLength) continue;
-                    await waitUpdate();
-                    if (ctrl.signal.aborted || generation !== playbackGeneration || ms.readyState !== 'open') break;
-                    try {
-                        sb.appendBuffer(value);
-                        await waitUpdate();
-                    } catch (err) {
-                        if (err && err.name === 'QuotaExceededError') {
-                            let appended = false;
-                            for (let attempt = 1; attempt <= 4 && !ctrl.signal.aborted && generation === playbackGeneration && ms.readyState === 'open'; attempt++) {
-                                await removeRange(0, Math.max(0, video.currentTime - 2));
-                                if (attempt >= 2 && bufferedAhead() > 14) {
-                                    await removeRange(video.currentTime + 14, Infinity);
-                                }
-                                await new Promise(r => setTimeout(r, 250));
-                                if (ctrl.signal.aborted || generation !== playbackGeneration || ms.readyState !== 'open') break;
-                                await waitUpdate();
-                                try {
-                                    sb.appendBuffer(value);
-                                    await waitUpdate();
-                                    appended = true;
-                                    break;
-                                } catch (retryErr) {
-                                    if (!retryErr || retryErr.name !== 'QuotaExceededError') throw retryErr;
-                                }
-                            }
-                            if (!appended && !ctrl.signal.aborted && generation === playbackGeneration && ms.readyState === 'open') {
-                                throw err;
-                            }
-                        } else {
-                            throw err;
-                        }
-                    }
+                fetch('/api/hls/stop', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-StreamChrome': '1' },
+                    body: JSON.stringify({ session_id: sid }),
+                    keepalive: true,
+                }).catch(() => {});
+            } catch {}
+        }
+    }
+    window.addEventListener('pagehide', () => stopHlsStream(true));
+    window.addEventListener('streamchrome:source-changing', () => stopHlsStream(true));
+    function attachHlsStream(playlistUrl, startPos, generation) {
+        stopHlsStream(false);
+        const hls = new Hls({
+            enableWorker: true,
+            maxBufferLength: 24,
+            maxMaxBufferLength: 36,
+            backBufferLength: 15,
+            maxBufferSize: 90 * 1000 * 1000,
+            maxBufferHole: 0.5,
+            fragLoadingMaxRetry: 6,
+            manifestLoadingMaxRetry: 6,
+            startPosition: startPos > 0 ? startPos : 0,
+        });
+        activeHls = hls;
+        let mediaRecoveries = 0;
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            if (generation !== playbackGeneration) return;
+            video.play().catch(error => {
+                if (generation === playbackGeneration && error.name !== 'AbortError') {
+                    notice('playerStatus', 'Click play to start. If the video does not load, try opening it in VLC.');
                 }
-            } catch (err) {
-                if (ctrl.signal.aborted || generation !== playbackGeneration) return;
-                if (video.currentTime < 1) {
-                    stopMseStream();
-                    video.src = streamUrl;
-                    video.play().catch(() => {});
-                } else if (streamRecoveryCount < 6) {
+            });
+        });
+        hls.on(Hls.Events.ERROR, (_event, data) => {
+            if (generation !== playbackGeneration || !data || !data.fatal) return;
+            if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+                notice('playerStatus', 'Reconnecting stream…');
+                hls.startLoad();
+            } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 3) {
+                mediaRecoveries++;
+                hls.recoverMediaError();
+            } else {
+                const pos = baseSeekSeconds + (video.currentTime || 0);
+                stopHlsStream(true);
+                window.setPlayerLoading?.(false);
+                if (pos > 1 && streamRecoveryCount < 6) {
                     streamRecoveryCount++;
                     notice('playerStatus', 'Reconnecting stream…');
-                    startPlayback(baseSeekSeconds + video.currentTime);
+                    startPlayback(pos);
+                } else {
+                    notice('playerStatus', 'Playback failed. Try H.264 compatibility mode or Open in VLC.', true);
                 }
-            } finally {
-                if (!ctrl.signal.aborted) { try { ctrl.abort(); } catch {} }
-                if (mseAbort === ctrl) mseAbort = null;
             }
-        }, { once: true });
+        });
+        hls.loadSource(playlistUrl);
+        hls.attachMedia(video);
     }
     const video = $('mainVideo'), inputUrl = $('inputUrl'), placeholder = $('placeholder');
     window.setPlayerLoading = function (active, title = '', detail = '') {
@@ -561,8 +481,42 @@
         }
         const requestedSeek = Math.max(0, Number(seekTarget) || 0);
         window.setPlayerLoading?.(true, mediaTitleBar.textContent || $('headerMediaTitle')?.textContent || 'StreamChrome PRO', AppUI.translate('Preparing playback…'));
+        const mode = $('videoMode').value;
+        const canHls = typeof Hls !== 'undefined' && Hls.isSupported();
+        if (canHls) {
+            stopHlsStream(false);
+            try {
+                const hlsSession = await api('/api/hls/start', {
+                    url: source,
+                    t: requestedSeek,
+                    a: selectAudio.value || '',
+                    compat: mode === 'compat',
+                    maxh: mode === 'remote720' ? 720 : 0,
+                });
+                if (generation !== playbackGeneration) {
+                    if (hlsSession?.session_id) {
+                        api('/api/hls/stop', { session_id: hlsSession.session_id }).catch(() => {});
+                    }
+                    return;
+                }
+                if (hlsSession?.playlist_url) {
+                    activeHlsSessionId = hlsSession.session_id || '';
+                    baseSeekSeconds = Number(hlsSession.start) || 0;
+                    const hlsStartPos = Math.max(0, requestedSeek - baseSeekSeconds);
+                    pendingSeekWithinStream = 0;
+                    document.body.dataset.hasMedia = 'true';
+                    window.setPlayerLoading?.(true, mediaTitleBar.textContent || $('headerMediaTitle')?.textContent || 'StreamChrome PRO', AppUI.translate('Buffering video…'));
+                    attachHlsStream(hlsSession.playlist_url, hlsStartPos, generation);
+                    renderSubtitles();
+                    notice('playerStatus', 'Preparing playback…');
+                    updateTimelineDisplay();
+                    return;
+                }
+            } catch {
+                // Fall back to direct /stream below if HLS session setup fails.
+            }
+        }
         try {
-            const mode = $('videoMode').value;
             const playback = await api('/api/playback', {url:source, t:requestedSeek, compatibility:mode === 'compat' || mode === 'remote720', max_height:mode === 'remote720' ? 720 : 0});
             if (generation !== playbackGeneration) return;
             baseSeekSeconds = playback.start;
@@ -576,15 +530,13 @@
         }
         const params = new URLSearchParams({url:source, t:String(requestedSeek)});
         if (selectAudio.value) params.set('a', selectAudio.value);
-        if ($('videoMode').value === 'compat') params.set('compat', '1');
-        if ($('videoMode').value === 'remote720') params.set('maxh', '720');
+        if (mode === 'compat') params.set('compat', '1');
+        if (mode === 'remote720') params.set('maxh', '720');
         document.body.dataset.hasMedia = 'true';
         window.setPlayerLoading?.(true, mediaTitleBar.textContent || $('headerMediaTitle')?.textContent || 'StreamChrome PRO', AppUI.translate('Buffering video…'));
         const streamUrl = '/stream?' + params;
-        const forceH264 = $('videoMode').value === 'compat' || $('videoMode').value === 'remote720';
-        const mseMime = pickMseMime(currentVideoCodec, forceH264);
-        if (mseMime) attachMseStream(streamUrl, mseMime, generation);
-        else { stopMseStream(); video.src = streamUrl; }
+        stopHlsStream(false);
+        video.src = streamUrl;
         renderSubtitles();
         notice('playerStatus', 'Preparing playback…');
         video.play().catch(error => {
