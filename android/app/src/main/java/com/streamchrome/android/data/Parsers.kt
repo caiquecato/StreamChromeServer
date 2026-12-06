@@ -32,6 +32,7 @@ object Parsers {
     private val IMDB_ID_REGEX = Regex("^tt\\d{7,10}$")
     private val SIZE_REGEX = Regex("(\\d+(?:[.,]\\d+)?\\s*(?:GB|MB))", RegexOption.IGNORE_CASE)
     private val SUB_SPLIT_REGEX = Regex("(?:\\bsub(?:titles|s)?\\s*:|📝)", RegexOption.IGNORE_CASE)
+    private val SUB_STOP_REGEX = Regex("\\r?\\n|[📦📊📡🔍⚡💾🌱👤🎬🎥🎞🎧🗣]")
     private val CACHED_TAG_REGEX = Regex("(?<!-)\\b(?:TB|RD|AD|PM)\\b|(?<!WEB-)\\bDL\\b")
     private val CACHED_WORD_REGEX = Regex("\\b(?:instant|ready)\\b", RegexOption.IGNORE_CASE)
     private val NUMERIC_DEC_ENTITY = Regex("&#(\\d+);")
@@ -54,6 +55,32 @@ object Parsers {
         "it" to Regex("\\b(?:italian|italiano|ita)\\b|🇮🇹", RegexOption.IGNORE_CASE),
         "ja" to Regex("\\b(?:japanese|jpn|jap)\\b|🇯🇵", RegexOption.IGNORE_CASE),
         "ko" to Regex("\\b(?:korean|kor)\\b|🇰🇷", RegexOption.IGNORE_CASE),
+        "ru" to Regex("\\b(?:russian|rus)\\b|🇷🇺", RegexOption.IGNORE_CASE),
+        "uk" to Regex("\\b(?:ukrainian|ukr)\\b|🇺🇦", RegexOption.IGNORE_CASE),
+        "tr" to Regex("\\b(?:turkish|t[uü]rk[cç]e)\\b|🇹🇷", RegexOption.IGNORE_CASE),
+        "hi" to Regex("\\b(?:hindi|hin)\\b|🇮🇳", RegexOption.IGNORE_CASE),
+        "zh" to Regex("\\b(?:chinese|mandarin|cantonese|zho)\\b|🇨🇳|🇹🇼|🇭🇰", RegexOption.IGNORE_CASE),
+        "ar" to Regex("\\barabic\\b|🇸🇦|🇦🇪|🇪🇬", RegexOption.IGNORE_CASE),
+        "pl" to Regex("\\b(?:polish|polski)\\b|🇵🇱", RegexOption.IGNORE_CASE),
+        "cs" to Regex("\\b(?:czech|cze)\\b|🇨🇿", RegexOption.IGNORE_CASE),
+        "nl" to Regex("\\b(?:dutch|nld|dut)\\b|🇳🇱", RegexOption.IGNORE_CASE),
+        "sv" to Regex("\\b(?:swedish|svenska|swe)\\b|🇸🇪", RegexOption.IGNORE_CASE),
+        "da" to Regex("\\b(?:danish|dansk)\\b|🇩🇰", RegexOption.IGNORE_CASE),
+        "fi" to Regex("\\b(?:finnish|suomi)\\b|🇫🇮", RegexOption.IGNORE_CASE),
+        "no" to Regex("\\b(?:norwegian|norsk)\\b|🇳🇴", RegexOption.IGNORE_CASE),
+        "ro" to Regex("\\b(?:romanian|rom[aâ]n[aă])\\b|🇷🇴", RegexOption.IGNORE_CASE),
+        "hu" to Regex("\\b(?:hungarian|magyar)\\b|🇭🇺", RegexOption.IGNORE_CASE),
+        "el" to Regex("\\bgreek\\b|🇬🇷", RegexOption.IGNORE_CASE),
+        "he" to Regex("\\b(?:hebrew|heb)\\b|🇮🇱", RegexOption.IGNORE_CASE),
+        "th" to Regex("\\bthai\\b|🇹🇭", RegexOption.IGNORE_CASE),
+        "id" to Regex("\\bindonesian\\b|🇮🇩", RegexOption.IGNORE_CASE),
+        "ms" to Regex("\\b(?:malay|bahasa\\s+melayu|msa)\\b|🇲🇾", RegexOption.IGNORE_CASE),
+        "vi" to Regex("\\bvietnamese\\b|🇻🇳", RegexOption.IGNORE_CASE),
+        "bg" to Regex("\\b(?:bulgarian|bul)\\b|🇧🇬", RegexOption.IGNORE_CASE),
+        "sk" to Regex("\\b(?:slovak|slk)\\b|🇸🇰", RegexOption.IGNORE_CASE),
+        "hr" to Regex("\\b(?:croatian|hrv)\\b|🇭🇷", RegexOption.IGNORE_CASE),
+        "sr" to Regex("\\b(?:serbian|srp)\\b|🇷🇸", RegexOption.IGNORE_CASE),
+        "sl" to Regex("\\b(?:slovenian|slv)\\b|🇸🇮", RegexOption.IGNORE_CASE),
         "dual" to Regex("\\b(?:dual\\s*audio|multi|dual)\\b", RegexOption.IGNORE_CASE),
     )
 
@@ -324,11 +351,31 @@ object Parsers {
         return decodeHtmlEntities(raw).replace(Regex("[ \\t]+"), " ").trim()
     }
 
-    private fun detectAudioLanguages(combinedText: String): List<String> {
-        val audioPart = combinedText.split(SUB_SPLIT_REGEX, limit = 2).firstOrNull().orEmpty()
-        return LANG_RULES.mapNotNull { (code, pattern) ->
-            if (pattern.containsMatchIn(audioPart)) code else null
+    private fun extractAudioAndSubDesc(rawDesc: String): Pair<String, String> {
+        val parts = rawDesc.split(SUB_SPLIT_REGEX, limit = 2)
+        val descAudio = parts.firstOrNull().orEmpty()
+        if (parts.size < 2) return descAudio to ""
+        var tail = parts[1].trimStart(' ', '\t')
+        tail = when {
+            tail.startsWith("\r\n") -> tail.substring(2)
+            tail.startsWith('\n') || tail.startsWith('\r') -> tail.substring(1)
+            else -> tail
         }
+        val descSub = tail.split(SUB_STOP_REGEX, limit = 2).firstOrNull().orEmpty()
+        return descAudio to descSub
+    }
+
+    private fun detectLanguagesIn(text: String, includeDual: Boolean): List<String> {
+        if (text.isBlank()) return emptyList()
+        return LANG_RULES.mapNotNull { (code, pattern) ->
+            if ((includeDual || code != "dual") && pattern.containsMatchIn(text)) code else null
+        }
+    }
+
+    private fun truncatePreservingSurrogates(text: String, maxChars: Int): String {
+        if (text.length <= maxChars) return text
+        val cut = if (Character.isHighSurrogate(text[maxChars - 1])) maxChars - 1 else maxChars
+        return text.substring(0, cut)
     }
 
     fun parseAddonStreams(json: String, addonName: String): List<StreamSource> {
@@ -352,7 +399,7 @@ object Parsers {
             val descLines = rawDesc.lines()
                 .map { cleanAddonText(it) }
                 .filter { it.isNotEmpty() && (filename.isEmpty() || !it.contains(filename)) }
-            val summary = descLines.joinToString(" · ").take(320).ifEmpty { cleanName }
+            val summary = truncatePreservingSurrogates(descLines.joinToString(" · "), 500).ifEmpty { cleanName }
 
             val combined = "$rawName $rawDesc $filename"
             val resolution = RES_RULES.firstOrNull { (_, pattern) -> pattern.containsMatchIn(combined) }?.first ?: "SD"
@@ -363,7 +410,9 @@ object Parsers {
                 sizeLabel = SIZE_REGEX.find(combined)?.groupValues?.get(1)?.uppercase(Locale.ROOT).orEmpty()
             }
 
-            val languages = detectAudioLanguages(combined)
+            val (descAudio, descSub) = extractAudioAndSubDesc(rawDesc)
+            val languages = detectLanguagesIn("$rawName $descAudio $filename", includeDual = true)
+            val subtitleLanguages = detectLanguagesIn(descSub, includeDual = false)
             val isDirectHttp = url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
             val isCached = isDirectHttp && (
                 combined.contains("⚡") ||
@@ -400,6 +449,7 @@ object Parsers {
                     languages = languages,
                     isCached = isCached,
                     proxyHeaders = proxyHeaders,
+                    subtitleLanguages = subtitleLanguages,
                 )
             )
         }
@@ -422,9 +472,14 @@ object Parsers {
         resolution: String = "",
         langCode: String = "",
     ): List<StreamSource> {
+        val subFilter = if (langCode.startsWith("sub:")) langCode.removePrefix("sub:") else ""
         return streams.filter { stream ->
             val resOk = resolution.isBlank() || stream.resolution.equals(resolution, ignoreCase = true)
-            val langOk = langCode.isBlank() || langCode in stream.languages
+            val langOk = when {
+                langCode.isBlank() -> true
+                subFilter.isNotEmpty() -> subFilter in stream.subtitleLanguages
+                else -> langCode in stream.languages
+            }
             resOk && langOk
         }
     }

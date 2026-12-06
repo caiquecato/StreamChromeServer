@@ -599,5 +599,67 @@ class ServerTests(unittest.TestCase):
                 partial = mgr.resolve_streams('movie', 'tt1234567')
             self.assertEqual(len(partial), 1)
 
+    def test_stremio_parser_extended_languages_subtitles_and_filename_preservation(self):
+        import stremio_imdb
+
+        ru_uk = stremio_imdb._parse_addon_stream(
+            'AIOStreams',
+            {
+                'name': '🔥4K UHD',
+                'description': '🗣️ 🇬🇧 / 🇷🇺 / 🇺🇦📝 🇬🇧 / 🇷🇺\n📦 50 GB',
+                'url': 'https://cdn.example.invalid/ru-uk.mkv',
+            },
+            'movie',
+            'tt1234567',
+        )
+        self.assertIn('English', ru_uk['languages'])
+        self.assertIn('Russian', ru_uk['languages'])
+        self.assertIn('Ukrainian', ru_uk['languages'])
+        self.assertEqual(ru_uk['subtitle_languages'], ['English', 'Russian'])
+
+        tr_dual = stremio_imdb._parse_addon_stream(
+            'AIOStreams',
+            {
+                'name': '💿 HD',
+                'description': '🗣️ 🇬🇧 / 🇹🇷📝 🇹🇷 | 📦 6 GB',
+                'behaviorHints': {'filename': 'Movie 2012 720p Bluray x264 DuaL-TURKO.mkv'},
+                'url': 'https://cdn.example.invalid/tr.mkv',
+            },
+            'movie',
+            'tt1234567',
+        )
+        self.assertIn('English', tr_dual['languages'])
+        self.assertIn('Turkish', tr_dual['languages'])
+        self.assertIn('Dual Audio', tr_dual['languages'])
+        self.assertEqual(tr_dual['subtitle_languages'], ['Turkish'])
+
+        pt_sub_only = stremio_imdb._parse_addon_stream(
+            'AIOStreams',
+            {
+                'name': '🔥4K UHD',
+                'description': '🗣️ 🇬🇧📝 🇧🇷 / 🇵🇹 / 🇲🇾 / 🇸🇦 / 🇮🇱 / 🇹🇭 | 📦 60 GB',
+                'url': 'https://cdn.example.invalid/pt-sub.mkv',
+            },
+            'movie',
+            'tt1234567',
+        )
+        self.assertEqual(pt_sub_only['languages'], ['English'])
+        self.assertFalse(pt_sub_only['pt_audio'])
+        for expected in ('Portuguese', 'Malay', 'Arabic', 'Hebrew', 'Thai'):
+            self.assertIn(expected, pt_sub_only['subtitle_languages'])
+
+        neutral = stremio_imdb._parse_addon_stream(
+            'AIOStreams',
+            {
+                'name': '🚀 FHD',
+                'description': '🎬 Ron May Find Neither Nor Tha Slo | 📦 4 GB',
+                'url': 'https://cdn.example.invalid/neutral.mkv',
+            },
+            'movie',
+            'tt1234567',
+        )
+        self.assertEqual(neutral['languages'], [])
+        self.assertEqual(neutral['subtitle_languages'], [])
+
 if __name__ == '__main__':
     unittest.main()

@@ -17,6 +17,7 @@ import java.io.IOException
 import java.net.URI
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 data class AppUpdateInfo(
     val currentVersion: String,
@@ -189,7 +190,10 @@ object AppUpdater {
             .header("User-Agent", "StreamChromeAndroid-Updater")
             .build()
         try {
-            StremioRepository.httpClient.newCall(req).execute().use { resp ->
+            val downloadClient = StremioRepository.httpClient.newBuilder()
+                .callTimeout(0, TimeUnit.MILLISECONDS)
+                .build()
+            downloadClient.newCall(req).execute().use { resp ->
                 val priors = generateSequence(resp.priorResponse) { it.priorResponse }
                     .map { it.request.url.toString() }
                     .toList()

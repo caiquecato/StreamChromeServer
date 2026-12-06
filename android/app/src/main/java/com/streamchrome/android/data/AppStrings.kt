@@ -125,6 +125,9 @@ data class LocalizedStrings(
     val allSources: (Int) -> String,
     val allLanguages: String,
     val filterByLanguage: String,
+    val audioSectionLabel: String,
+    val subtitlesSectionLabel: String,
+    val subShort: String,
     val noSourcesMatchFilter: String,
     val clearFilters: String,
     val ptBrLabel: String,
@@ -255,7 +258,10 @@ object AppStrings {
         historyClearedMessage = "Continue Watching history cleared.",
         allSources = { n -> "All sources ($n)" },
         allLanguages = "All languages",
-        filterByLanguage = "Audio language",
+        filterByLanguage = "Language",
+        audioSectionLabel = "Audio",
+        subtitlesSectionLabel = "Embedded subtitles",
+        subShort = "Sub",
         noSourcesMatchFilter = "No sources match the selected filter.",
         clearFilters = "Clear filters",
         ptBrLabel = "Portuguese (BR)",
@@ -384,7 +390,10 @@ object AppStrings {
         historyClearedMessage = "Histórico de Continuar Assistindo limpo.",
         allSources = { n -> "Todas fontes ($n)" },
         allLanguages = "Todos idiomas",
-        filterByLanguage = "Idioma do áudio",
+        filterByLanguage = "Idioma",
+        audioSectionLabel = "Áudio",
+        subtitlesSectionLabel = "Legendas embutidas",
+        subShort = "Leg",
         noSourcesMatchFilter = "Nenhuma fonte corresponde ao filtro.",
         clearFilters = "Limpar filtros",
         ptBrLabel = "Português (BR)",
@@ -513,7 +522,10 @@ object AppStrings {
         historyClearedMessage = "Historial limpiado.",
         allSources = { n -> "Todas ($n)" },
         allLanguages = "Todos idiomas",
-        filterByLanguage = "Idioma de audio",
+        filterByLanguage = "Idioma",
+        audioSectionLabel = "Audio",
+        subtitlesSectionLabel = "Subtítulos integrados",
+        subShort = "Sub",
         noSourcesMatchFilter = "Ninguna fuente coincide con el filtro.",
         clearFilters = "Limpiar filtros",
         ptBrLabel = "Portugués (BR)",
@@ -619,6 +631,132 @@ object AppStrings {
             AppLanguage.EN -> "Korean"
             AppLanguage.PT -> "Coreano"
             AppLanguage.ES -> "Coreano"
+        }
+        "ru" -> when (lang) {
+            AppLanguage.EN -> "Russian"
+            AppLanguage.PT -> "Russo"
+            AppLanguage.ES -> "Ruso"
+        }
+        "uk" -> when (lang) {
+            AppLanguage.EN -> "Ukrainian"
+            AppLanguage.PT -> "Ucraniano"
+            AppLanguage.ES -> "Ucraniano"
+        }
+        "tr" -> when (lang) {
+            AppLanguage.EN -> "Turkish"
+            AppLanguage.PT -> "Turco"
+            AppLanguage.ES -> "Turco"
+        }
+        "hi" -> "Hindi"
+        "zh" -> when (lang) {
+            AppLanguage.EN -> "Chinese"
+            AppLanguage.PT -> "Chinês"
+            AppLanguage.ES -> "Chino"
+        }
+        "ar" -> when (lang) {
+            AppLanguage.EN -> "Arabic"
+            AppLanguage.PT -> "Árabe"
+            AppLanguage.ES -> "Árabe"
+        }
+        "pl" -> when (lang) {
+            AppLanguage.EN -> "Polish"
+            AppLanguage.PT -> "Polonês"
+            AppLanguage.ES -> "Polaco"
+        }
+        "cs" -> when (lang) {
+            AppLanguage.EN -> "Czech"
+            AppLanguage.PT -> "Tcheco"
+            AppLanguage.ES -> "Checo"
+        }
+        "nl" -> when (lang) {
+            AppLanguage.EN -> "Dutch"
+            AppLanguage.PT -> "Holandês"
+            AppLanguage.ES -> "Neerlandés"
+        }
+        "sv" -> when (lang) {
+            AppLanguage.EN -> "Swedish"
+            AppLanguage.PT -> "Sueco"
+            AppLanguage.ES -> "Sueco"
+        }
+        "da" -> when (lang) {
+            AppLanguage.EN -> "Danish"
+            AppLanguage.PT -> "Dinamarquês"
+            AppLanguage.ES -> "Danés"
+        }
+        "fi" -> when (lang) {
+            AppLanguage.EN -> "Finnish"
+            AppLanguage.PT -> "Finlandês"
+            AppLanguage.ES -> "Finés"
+        }
+        "no" -> when (lang) {
+            AppLanguage.EN -> "Norwegian"
+            AppLanguage.PT -> "Norueguês"
+            AppLanguage.ES -> "Noruego"
+        }
+        "ro" -> when (lang) {
+            AppLanguage.EN -> "Romanian"
+            AppLanguage.PT -> "Romeno"
+            AppLanguage.ES -> "Rumano"
+        }
+        "hu" -> when (lang) {
+            AppLanguage.EN -> "Hungarian"
+            AppLanguage.PT -> "Húngaro"
+            AppLanguage.ES -> "Húngaro"
+        }
+        "el" -> when (lang) {
+            AppLanguage.EN -> "Greek"
+            AppLanguage.PT -> "Grego"
+            AppLanguage.ES -> "Griego"
+        }
+        "he" -> when (lang) {
+            AppLanguage.EN -> "Hebrew"
+            AppLanguage.PT -> "Hebraico"
+            AppLanguage.ES -> "Hebreo"
+        }
+        "th" -> when (lang) {
+            AppLanguage.EN -> "Thai"
+            AppLanguage.PT -> "Tailandês"
+            AppLanguage.ES -> "Tailandés"
+        }
+        "id" -> when (lang) {
+            AppLanguage.EN -> "Indonesian"
+            AppLanguage.PT -> "Indonésio"
+            AppLanguage.ES -> "Indonesio"
+        }
+        "ms" -> when (lang) {
+            AppLanguage.EN -> "Malay"
+            AppLanguage.PT -> "Malaio"
+            AppLanguage.ES -> "Malayo"
+        }
+        "vi" -> when (lang) {
+            AppLanguage.EN -> "Vietnamese"
+            AppLanguage.PT -> "Vietnamita"
+            AppLanguage.ES -> "Vietnamita"
+        }
+        "bg" -> when (lang) {
+            AppLanguage.EN -> "Bulgarian"
+            AppLanguage.PT -> "Búlgaro"
+            AppLanguage.ES -> "Búlgaro"
+        }
+        "sk" -> when (lang) {
+            AppLanguage.EN -> "Slovak"
+            AppLanguage.PT -> "Eslovaco"
+            AppLanguage.ES -> "Eslovaco"
+        }
+        "hr" -> when (lang) {
+            AppLanguage.EN -> "Croatian"
+            AppLanguage.PT -> "Croata"
+            AppLanguage.ES -> "Croata"
+        }
+        "sr" -> when (lang) {
+            AppLanguage.EN -> "Serbian"
+            AppLanguage.PT -> "Sérvio"
+            AppLanguage.ES -> "Serbio"
+        }
+        "sl" -> when (lang) {
+            AppLanguage.EN -> "Slovenian"
+            AppLanguage.PT -> "Esloveno"
+            AppLanguage.ES -> "Esloveno"
         }
         "dual" -> when (lang) {
             AppLanguage.EN -> "Dual Audio"

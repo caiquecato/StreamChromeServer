@@ -101,11 +101,15 @@ fun DetailScreen(
             if (count > 0) res to count else null
         }
     }
-    val languageCounts = remember(state.streams) {
-        state.streams
-            .flatMap { it.languages }
-            .distinct()
-            .map { code -> code to state.streams.count { code in it.languages } }
+    val languageCounts = remember(state.streams, appLanguage) {
+        sortLanguageCounts(state.streams.flatMap { it.languages }, state.streams.map { it.languages }, appLanguage)
+    }
+    val subtitleLanguageCounts = remember(state.streams, appLanguage) {
+        sortLanguageCounts(
+            state.streams.flatMap { it.subtitleLanguages },
+            state.streams.map { it.subtitleLanguages },
+            appLanguage,
+        )
     }
     val filteredStreams = remember(state.streams, selectedResolution, selectedLang) {
         Parsers.filterStreams(state.streams, selectedResolution, selectedLang)
@@ -314,13 +318,19 @@ fun DetailScreen(
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                     )
                                 }
-                                if (languageCounts.isNotEmpty()) {
+                                if (languageCounts.isNotEmpty() || subtitleLanguageCounts.isNotEmpty()) {
                                     item {
-                                        val langLabel = if (selectedLang.isEmpty()) {
-                                            strings.allLanguages
-                                        } else {
-                                            val cnt = languageCounts.firstOrNull { it.first == selectedLang }?.second ?: 0
-                                            "${AppStrings.audioLangLabel(selectedLang, appLanguage)} ($cnt)"
+                                        val langLabel = when {
+                                            selectedLang.isEmpty() -> strings.allLanguages
+                                            selectedLang.startsWith("sub:") -> {
+                                                val subCode = selectedLang.removePrefix("sub:")
+                                                val cnt = subtitleLanguageCounts.firstOrNull { it.first == subCode }?.second ?: 0
+                                                "${strings.subShort}: ${AppStrings.audioLangLabel(subCode, appLanguage)} ($cnt)"
+                                            }
+                                            else -> {
+                                                val cnt = languageCounts.firstOrNull { it.first == selectedLang }?.second ?: 0
+                                                "${AppStrings.audioLangLabel(selectedLang, appLanguage)} ($cnt)"
+                                            }
                                         }
                                         FocusableCard(
                                             onClick = { showLangFilterDialog = true },
@@ -480,6 +490,7 @@ fun DetailScreen(
             appLanguage = appLanguage,
             selectedLang = selectedLang,
             languageCounts = languageCounts,
+            subtitleLanguageCounts = subtitleLanguageCounts,
             onSelect = { code ->
                 selectedLang = code
                 showLangFilterDialog = false
@@ -854,16 +865,36 @@ private fun StreamSourceRow(
                         color = palette.textMuted,
                         fontSize = 12.sp,
                         lineHeight = 16.sp,
-                        maxLines = 2,
+                        maxLines = 6,
                         overflow = TextOverflow.Ellipsis,
                     )
 
                     if (stream.languages.isNotEmpty()) {
+                        val orderedAudio = prioritizePreferredLang(stream.languages, appLanguage.code)
+                            .take(6)
+                            .joinToString(" · ") { AppStrings.audioLangLabel(it, appLanguage) }
+                        val audioText = if (stream.subtitleLanguages.isNotEmpty()) {
+                            "${strings.audioSectionLabel}: $orderedAudio"
+                        } else {
+                            orderedAudio
+                        }
                         Text(
-                            text = stream.languages
-                                .take(4)
-                                .joinToString(" · ") { AppStrings.audioLangLabel(it, appLanguage) },
+                            text = audioText,
                             color = palette.textSecondary,
+                            fontSize = 11.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    if (stream.subtitleLanguages.isNotEmpty()) {
+                        val orderedSubs = prioritizePreferredLang(stream.subtitleLanguages, appLanguage.code)
+                        val visibleSubs = orderedSubs.take(4)
+                            .joinToString(" · ") { AppStrings.audioLangLabel(it, appLanguage) }
+                        val extraSubs = if (orderedSubs.size > 4) " +${orderedSubs.size - 4}" else ""
+                        Text(
+                            text = "${strings.subShort}: $visibleSubs$extraSubs",
+                            color = if (appLanguage.code in stream.subtitleLanguages) palette.accent else palette.textMuted,
                             fontSize = 11.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -903,6 +934,7 @@ private fun LanguageFilterDialog(
     appLanguage: AppLanguage,
     selectedLang: String,
     languageCounts: List<Pair<String, Int>>,
+    subtitleLanguageCounts: List<Pair<String, Int>>,
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -927,7 +959,7 @@ private fun LanguageFilterDialog(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 300.dp),
+                    .heightIn(max = 380.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item {
@@ -937,12 +969,44 @@ private fun LanguageFilterDialog(
                         onClick = { onSelect("") },
                     )
                 }
-                items(languageCounts, key = { it.first }) { (code, count) ->
-                    LanguageFilterRow(
-                        label = "${AppStrings.audioLangLabel(code, appLanguage)} ($count)",
-                        selected = selectedLang == code,
-                        onClick = { onSelect(code) },
-                    )
+                if (languageCounts.isNotEmpty()) {
+                    if (subtitleLanguageCounts.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = strings.audioSectionLabel,
+                                color = palette.textMuted,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                    }
+                    items(languageCounts, key = { "audio_${it.first}" }) { (code, count) ->
+                        LanguageFilterRow(
+                            label = "${AppStrings.audioLangLabel(code, appLanguage)} ($count)",
+                            selected = selectedLang == code,
+                            onClick = { onSelect(code) },
+                        )
+                    }
+                }
+                if (subtitleLanguageCounts.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = strings.subtitlesSectionLabel,
+                            color = palette.textMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    items(subtitleLanguageCounts, key = { "sub_${it.first}" }) { (code, count) ->
+                        val filterKey = "sub:$code"
+                        LanguageFilterRow(
+                            label = "${AppStrings.audioLangLabel(code, appLanguage)} ($count)",
+                            selected = selectedLang == filterKey,
+                            onClick = { onSelect(filterKey) },
+                        )
+                    }
                 }
             }
 
@@ -1006,4 +1070,26 @@ private fun LanguageFilterRow(
             }
         }
     }
+}
+
+private fun sortLanguageCounts(
+    flatCodes: List<String>,
+    perStreamCodes: List<List<String>>,
+    appLanguage: AppLanguage,
+): List<Pair<String, Int>> {
+    return flatCodes
+        .distinct()
+        .map { code -> code to perStreamCodes.count { code in it } }
+        .sortedWith(
+            compareBy<Pair<String, Int>>(
+                { it.first != appLanguage.code },
+                { -it.second },
+                { AppStrings.audioLangLabel(it.first, appLanguage).lowercase() },
+            )
+        )
+}
+
+private fun prioritizePreferredLang(codes: List<String>, preferredCode: String): List<String> {
+    if (preferredCode !in codes) return codes
+    return listOf(preferredCode) + codes.filter { it != preferredCode }
 }

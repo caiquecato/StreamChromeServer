@@ -28,6 +28,7 @@ STREAM_ID_SECRET = secrets.token_bytes(32)
 
 _PT_AUDIO_RE = re.compile(r'\b(?:portuguese|portugu[eê]s|pt-?br|dublad[oa]|nacional|pob|por)\b|🇧🇷|🇵🇹', re.I)
 _SUB_SPLIT_RE = re.compile(r'(?:\bsub(?:titles|s)?\s*:|📝)', re.I)
+_SUB_STOP_RE = re.compile(r'\r?\n|[📦📊📡🔍⚡💾🌱👤🎬🎥🎞🎧🗣]')
 _CACHED_TAG_RE = re.compile(r'(?<!-)\b(?:TB|RD|AD|PM)\b|(?<!WEB-)\bDL\b')
 _LANG_RULES = (
     ('Portuguese', re.compile(r'\b(?:portuguese|portugu[eê]s|pt-?br|dublad[oa]|nacional|pob|por)\b|🇧🇷|🇵🇹', re.I)),
@@ -38,9 +39,32 @@ _LANG_RULES = (
     ('Italian', re.compile(r'\b(?:italian|italiano|ita)\b|🇮🇹', re.I)),
     ('Japanese', re.compile(r'\b(?:japanese|jpn|jap)\b|🇯🇵', re.I)),
     ('Korean', re.compile(r'\b(?:korean|kor)\b|🇰🇷', re.I)),
-    ('Ukrainian', re.compile(r'\b(?:ukrainian|ukr)\b|🇺🇦', re.I)),
     ('Russian', re.compile(r'\b(?:russian|rus)\b|🇷🇺', re.I)),
+    ('Ukrainian', re.compile(r'\b(?:ukrainian|ukr)\b|🇺🇦', re.I)),
+    ('Turkish', re.compile(r'\b(?:turkish|t[uü]rk[cç]e)\b|🇹🇷', re.I)),
     ('Hindi', re.compile(r'\b(?:hindi|hin)\b|🇮🇳', re.I)),
+    ('Chinese', re.compile(r'\b(?:chinese|mandarin|cantonese|zho)\b|🇨🇳|🇹🇼|🇭🇰', re.I)),
+    ('Arabic', re.compile(r'\barabic\b|🇸🇦|🇦🇪|🇪🇬', re.I)),
+    ('Polish', re.compile(r'\b(?:polish|polski)\b|🇵🇱', re.I)),
+    ('Czech', re.compile(r'\b(?:czech|cze)\b|🇨🇿', re.I)),
+    ('Dutch', re.compile(r'\b(?:dutch|nld|dut)\b|🇳🇱', re.I)),
+    ('Swedish', re.compile(r'\b(?:swedish|svenska|swe)\b|🇸🇪', re.I)),
+    ('Danish', re.compile(r'\b(?:danish|dansk)\b|🇩🇰', re.I)),
+    ('Finnish', re.compile(r'\b(?:finnish|suomi)\b|🇫🇮', re.I)),
+    ('Norwegian', re.compile(r'\b(?:norwegian|norsk)\b|🇳🇴', re.I)),
+    ('Romanian', re.compile(r'\b(?:romanian|rom[aâ]n[aă])\b|🇷🇴', re.I)),
+    ('Hungarian', re.compile(r'\b(?:hungarian|magyar)\b|🇭🇺', re.I)),
+    ('Greek', re.compile(r'\bgreek\b|🇬🇷', re.I)),
+    ('Hebrew', re.compile(r'\b(?:hebrew|heb)\b|🇮🇱', re.I)),
+    ('Thai', re.compile(r'\bthai\b|🇹🇭', re.I)),
+    ('Indonesian', re.compile(r'\bindonesian\b|🇮🇩', re.I)),
+    ('Malay', re.compile(r'\b(?:malay|bahasa\s+melayu|msa)\b|🇲🇾', re.I)),
+    ('Vietnamese', re.compile(r'\bvietnamese\b|🇻🇳', re.I)),
+    ('Bulgarian', re.compile(r'\b(?:bulgarian|bul)\b|🇧🇬', re.I)),
+    ('Slovak', re.compile(r'\b(?:slovak|slk)\b|🇸🇰', re.I)),
+    ('Croatian', re.compile(r'\b(?:croatian|hrv)\b|🇭🇷', re.I)),
+    ('Serbian', re.compile(r'\b(?:serbian|srp)\b|🇷🇸', re.I)),
+    ('Slovenian', re.compile(r'\b(?:slovenian|slv)\b|🇸🇮', re.I)),
     ('Dual Audio', re.compile(r'\b(?:dual\s*audio|multi|dual)\b', re.I)),
 )
 _RES_RULES = (
@@ -81,9 +105,31 @@ def translate_text(text, target_lang='en'):
     return translated
 
 
+def _extract_audio_and_sub_text(raw_name, raw_desc, filename):
+    parts = _SUB_SPLIT_RE.split(str(raw_desc or ''), maxsplit=1)
+    desc_audio = parts[0] if parts else ''
+    sub_text = ''
+    if len(parts) > 1:
+        tail = parts[1].lstrip(' \t')
+        if tail.startswith('\r\n'):
+            tail = tail[2:]
+        elif tail[:1] in ('\n', '\r'):
+            tail = tail[1:]
+        sub_text = _SUB_STOP_RE.split(tail, maxsplit=1)[0]
+    audio_text = f'{raw_name} {desc_audio} {filename}'
+    return audio_text, sub_text
+
+
 def _detect_audio_languages(text):
     audio_part = _SUB_SPLIT_RE.split(str(text or ''), maxsplit=1)[0]
     return [label for label, pat in _LANG_RULES if pat.search(audio_part)]
+
+
+def _detect_subtitle_languages(sub_text):
+    text = str(sub_text or '')
+    if not text.strip():
+        return []
+    return [label for label, pat in _LANG_RULES if label != 'Dual Audio' and pat.search(text)]
 
 
 def resolve_imdb_id(kind, title, year=''):
@@ -368,7 +414,7 @@ def _parse_addon_stream(addon_name, item, kind, video_id):
         if not cleaned or (filename and filename in cleaned):
             continue
         desc_lines.append(cleaned)
-    summary = ' · '.join(desc_lines)[:320] or clean_name
+    summary = ' · '.join(desc_lines)[:500] or clean_name
 
     combined = f'{raw_name} {raw_desc} {filename}'
     resolution = next((label for label, pat in _RES_RULES if pat.search(combined)), 'SD')
@@ -380,9 +426,10 @@ def _parse_addon_stream(addon_name, item, kind, video_id):
         if m_size:
             size_label = m_size.group(1).upper()
 
-    audio_part = _SUB_SPLIT_RE.split(combined, maxsplit=1)[0]
-    languages = _detect_audio_languages(combined)
-    pt_audio = bool(_PT_AUDIO_RE.search(audio_part))
+    audio_text, sub_text = _extract_audio_and_sub_text(raw_name, raw_desc, filename)
+    languages = [label for label, pat in _LANG_RULES if pat.search(audio_text)]
+    subtitle_languages = _detect_subtitle_languages(sub_text)
+    pt_audio = bool(_PT_AUDIO_RE.search(audio_text))
     cached = bool(
         stream_url.startswith(('https://', 'http://'))
         and (
@@ -426,6 +473,7 @@ def _parse_addon_stream(addon_name, item, kind, video_id):
             'size_label': size_label,
             'pt_audio': pt_audio,
             'languages': languages,
+            'subtitle_languages': subtitle_languages,
             'cached': cached,
             'binge_group': binge_group,
             'stream_token': stream_token,
@@ -443,6 +491,7 @@ def _parse_addon_stream(addon_name, item, kind, video_id):
             'size_label': size_label,
             'pt_audio': pt_audio,
             'languages': languages,
+            'subtitle_languages': subtitle_languages,
             'cached': False,
             'binge_group': binge_group,
             'playable': False,

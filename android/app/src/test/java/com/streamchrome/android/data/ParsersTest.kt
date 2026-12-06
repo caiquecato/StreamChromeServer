@@ -244,4 +244,66 @@ class ParsersTest {
             StremioRepository.formatAddonError("TestAddon", IOException("HTTP 429")),
         )
     }
+
+    @Test
+    fun parseAddonStreams_detectsExtendedAudioAndSubtitlesWithoutCuttingFilename() {
+        val json = """
+            {
+              "streams": [
+                {
+                  "name": "🔥4K UHD",
+                  "description": "🗣️ 🇬🇧 / 🇷🇺 / 🇺🇦📝 🇬🇧 / 🇷🇺\n📦 50 GB",
+                  "url": "https://cdn.example.invalid/ru-uk.mkv"
+                },
+                {
+                  "name": "💿 HD",
+                  "description": "🗣️ 🇬🇧 / 🇹🇷📝 🇹🇷 | 📦 6 GB",
+                  "url": "https://cdn.example.invalid/tr.mkv",
+                  "behaviorHints": {"filename": "Movie 2012 720p Bluray x264 DuaL-TURKO.mkv"}
+                },
+                {
+                  "name": "🔥4K UHD",
+                  "description": "🗣️ 🇬🇧📝 🇧🇷 / 🇵🇹 / 🇲🇾 / 🇸🇦 / 🇮🇱 / 🇹🇭 | 📦 60 GB",
+                  "url": "https://cdn.example.invalid/pt-sub.mkv"
+                },
+                {
+                  "name": "🚀 FHD",
+                  "description": "🎬 Ron May Find Neither Nor Tha Slo | 📦 4 GB",
+                  "url": "https://cdn.example.invalid/neutral.mkv"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = Parsers.parseAddonStreams(json, "AIOStreams")
+        assertEquals(4, parsed.size)
+
+        val ruUk = parsed[0]
+        assertTrue(listOf("en", "ru", "uk").all { it in ruUk.languages })
+        assertEquals(listOf("en", "ru"), ruUk.subtitleLanguages)
+
+        val trDual = parsed[1]
+        assertTrue(listOf("en", "tr", "dual").all { it in trDual.languages })
+        assertEquals(listOf("tr"), trDual.subtitleLanguages)
+
+        val ptSubOnly = parsed[2]
+        assertEquals(listOf("en"), ptSubOnly.languages)
+        assertFalse("pt" in ptSubOnly.languages)
+        assertTrue(listOf("pt", "ar", "he", "th", "ms").all { it in ptSubOnly.subtitleLanguages })
+        assertEquals(listOf(ptSubOnly), Parsers.filterStreams(parsed, "", "sub:pt"))
+        assertTrue(Parsers.filterStreams(parsed, "", "pt").isEmpty())
+
+        val neutral = parsed[3]
+        assertTrue(neutral.languages.isEmpty())
+        assertTrue(neutral.subtitleLanguages.isEmpty())
+
+        assertEquals("Russian", AppStrings.audioLangLabel("ru", AppLanguage.EN))
+        assertEquals("Russo", AppStrings.audioLangLabel("ru", AppLanguage.PT))
+        assertEquals("Ruso", AppStrings.audioLangLabel("ru", AppLanguage.ES))
+        assertEquals("Ukrainian", AppStrings.audioLangLabel("uk", AppLanguage.EN))
+        assertEquals("Ucraniano", AppStrings.audioLangLabel("uk", AppLanguage.PT))
+        assertEquals("Ucraniano", AppStrings.audioLangLabel("uk", AppLanguage.ES))
+        assertEquals("Turkish", AppStrings.audioLangLabel("tr", AppLanguage.EN))
+        assertEquals("Turco", AppStrings.audioLangLabel("tr", AppLanguage.PT))
+        assertEquals("Turco", AppStrings.audioLangLabel("tr", AppLanguage.ES))
+    }
 }

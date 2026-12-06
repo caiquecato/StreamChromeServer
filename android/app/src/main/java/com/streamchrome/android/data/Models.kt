@@ -132,6 +132,7 @@ data class StreamSource(
     val languages: List<String>,
     val isCached: Boolean,
     val proxyHeaders: Map<String, String> = emptyMap(),
+    val subtitleLanguages: List<String> = emptyList(),
 ) {
     val isPlayable: Boolean
         get() = url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
