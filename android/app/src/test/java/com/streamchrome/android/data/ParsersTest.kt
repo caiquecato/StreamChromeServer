@@ -246,7 +246,7 @@ class ParsersTest {
     }
 
     @Test
-    fun parseAddonStreams_detectsExtendedAudioAndSubtitlesWithoutCuttingFilename() {
+    fun parseAddonStreams_detectsExtendedAudioOnlyWithoutCuttingFilename() {
         val json = """
             {
               "streams": [
@@ -279,22 +279,20 @@ class ParsersTest {
 
         val ruUk = parsed[0]
         assertTrue(listOf("en", "ru", "uk").all { it in ruUk.languages })
-        assertEquals(listOf("en", "ru"), ruUk.subtitleLanguages)
 
         val trDual = parsed[1]
         assertTrue(listOf("en", "tr", "dual").all { it in trDual.languages })
-        assertEquals(listOf("tr"), trDual.subtitleLanguages)
 
         val ptSubOnly = parsed[2]
         assertEquals(listOf("en"), ptSubOnly.languages)
         assertFalse("pt" in ptSubOnly.languages)
-        assertTrue(listOf("pt", "ar", "he", "th", "ms").all { it in ptSubOnly.subtitleLanguages })
-        assertEquals(listOf(ptSubOnly), Parsers.filterStreams(parsed, "", "sub:pt"))
+        assertTrue(ptSubOnly.summary.contains("📝"))
+        assertTrue(ptSubOnly.summary.contains("🇧🇷"))
         assertTrue(Parsers.filterStreams(parsed, "", "pt").isEmpty())
+        assertTrue(Parsers.filterStreams(parsed, "", "sub:pt").isEmpty())
 
         val neutral = parsed[3]
         assertTrue(neutral.languages.isEmpty())
-        assertTrue(neutral.subtitleLanguages.isEmpty())
 
         assertEquals("Russian", AppStrings.audioLangLabel("ru", AppLanguage.EN))
         assertEquals("Russo", AppStrings.audioLangLabel("ru", AppLanguage.PT))

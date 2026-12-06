@@ -28,7 +28,6 @@ STREAM_ID_SECRET = secrets.token_bytes(32)
 
 _PT_AUDIO_RE = re.compile(r'\b(?:portuguese|portugu[eê]s|pt-?br|dublad[oa]|nacional|pob|por)\b|🇧🇷|🇵🇹', re.I)
 _SUB_SPLIT_RE = re.compile(r'(?:\bsub(?:titles|s)?\s*:|📝)', re.I)
-_SUB_STOP_RE = re.compile(r'\r?\n|[📦📊📡🔍⚡💾🌱👤🎬🎥🎞🎧🗣]')
 _CACHED_TAG_RE = re.compile(r'(?<!-)\b(?:TB|RD|AD|PM)\b|(?<!WEB-)\bDL\b')
 _LANG_RULES = (
     ('Portuguese', re.compile(r'\b(?:portuguese|portugu[eê]s|pt-?br|dublad[oa]|nacional|pob|por)\b|🇧🇷|🇵🇹', re.I)),
@@ -105,31 +104,9 @@ def translate_text(text, target_lang='en'):
     return translated
 
 
-def _extract_audio_and_sub_text(raw_name, raw_desc, filename):
-    parts = _SUB_SPLIT_RE.split(str(raw_desc or ''), maxsplit=1)
-    desc_audio = parts[0] if parts else ''
-    sub_text = ''
-    if len(parts) > 1:
-        tail = parts[1].lstrip(' \t')
-        if tail.startswith('\r\n'):
-            tail = tail[2:]
-        elif tail[:1] in ('\n', '\r'):
-            tail = tail[1:]
-        sub_text = _SUB_STOP_RE.split(tail, maxsplit=1)[0]
-    audio_text = f'{raw_name} {desc_audio} {filename}'
-    return audio_text, sub_text
-
-
 def _detect_audio_languages(text):
     audio_part = _SUB_SPLIT_RE.split(str(text or ''), maxsplit=1)[0]
     return [label for label, pat in _LANG_RULES if pat.search(audio_part)]
-
-
-def _detect_subtitle_languages(sub_text):
-    text = str(sub_text or '')
-    if not text.strip():
-        return []
-    return [label for label, pat in _LANG_RULES if label != 'Dual Audio' and pat.search(text)]
 
 
 def resolve_imdb_id(kind, title, year=''):
@@ -426,9 +403,9 @@ def _parse_addon_stream(addon_name, item, kind, video_id):
         if m_size:
             size_label = m_size.group(1).upper()
 
-    audio_text, sub_text = _extract_audio_and_sub_text(raw_name, raw_desc, filename)
+    desc_audio = _SUB_SPLIT_RE.split(raw_desc, maxsplit=1)[0]
+    audio_text = f'{raw_name} {desc_audio} {filename}'
     languages = [label for label, pat in _LANG_RULES if pat.search(audio_text)]
-    subtitle_languages = _detect_subtitle_languages(sub_text)
     pt_audio = bool(_PT_AUDIO_RE.search(audio_text))
     cached = bool(
         stream_url.startswith(('https://', 'http://'))
@@ -473,7 +450,6 @@ def _parse_addon_stream(addon_name, item, kind, video_id):
             'size_label': size_label,
             'pt_audio': pt_audio,
             'languages': languages,
-            'subtitle_languages': subtitle_languages,
             'cached': cached,
             'binge_group': binge_group,
             'stream_token': stream_token,
@@ -491,7 +467,6 @@ def _parse_addon_stream(addon_name, item, kind, video_id):
             'size_label': size_label,
             'pt_audio': pt_audio,
             'languages': languages,
-            'subtitle_languages': subtitle_languages,
             'cached': False,
             'binge_group': binge_group,
             'playable': False,

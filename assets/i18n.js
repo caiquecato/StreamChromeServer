@@ -467,7 +467,6 @@
         ['Russian', 'Russo', 'Ruso'],
         ['Hindi', 'Hindi', 'Hindi'],
         ['Dual Audio', 'Áudio Duplo', 'Audio Dual'],
-        ['Sub', 'Leg', 'Sub'],
         ['Turkish', 'Turco', 'Turco'],
         ['Chinese', 'Chinês', 'Chino'],
         ['Arabic', 'Árabe', 'Árabe'],

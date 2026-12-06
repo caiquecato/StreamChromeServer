@@ -1054,28 +1054,20 @@
                     '1080p': loadedStreams.filter(s => s.resolution === '1080p').length,
                 };
                 const langCounts = new Map();
-                const subLangCounts = new Map();
                 for (const s of loadedStreams) {
                     for (const l of (s.languages || [])) langCounts.set(l, (langCounts.get(l) || 0) + 1);
-                    for (const l of (s.subtitle_languages || [])) subLangCounts.set(l, (subLangCounts.get(l) || 0) + 1);
                 }
                 if (!counts[activeFilter] && activeFilter !== 'all') activeFilter = 'all';
-                const validSub = activeLang.startsWith('sub:') && subLangCounts.has(activeLang.slice(4));
-                if (activeLang !== 'all' && !langCounts.has(activeLang) && !validSub) activeLang = 'all';
+                if (activeLang !== 'all' && !langCounts.has(activeLang)) activeLang = 'all';
                 streamFilters.hidden = false;
                 const sortedAudioLangs = Array.from(langCounts.entries()).sort((a, b) => b[1] - a[1]);
-                const sortedSubLangs = Array.from(subLangCounts.entries()).sort((a, b) => b[1] - a[1]);
-                const langOptions = sortedSubLangs.length ? [
-                    sortedAudioLangs.length ? el('optgroup', { label: t('Audio') }, sortedAudioLangs.map(([lang, cnt]) => el('option', { value: lang, text: `${t(lang)} (${cnt})` }))) : null,
-                    el('optgroup', { label: t('Subtitles') }, sortedSubLangs.map(([lang, cnt]) => el('option', { value: `sub:${lang}`, text: `${t(lang)} (${cnt})` }))),
-                ].filter(Boolean) : sortedAudioLangs.map(([lang, cnt]) => el('option', { value: lang, text: `${t(lang)} (${cnt})` }));
-                const langSelect = (sortedAudioLangs.length || sortedSubLangs.length) ? el('select', {
+                const langSelect = sortedAudioLangs.length ? el('select', {
                     className: 'stream-lang-select',
                     'aria-label': t('Language'),
                     onChange: e => { activeLang = e.target.value; drawStreams(); },
                 }, [
                     el('option', { value: 'all', text: t('All languages') }),
-                    ...langOptions,
+                    ...sortedAudioLangs.map(([lang, cnt]) => el('option', { value: lang, text: `${t(lang)} (${cnt})` })),
                 ]) : null;
                 if (langSelect) langSelect.value = activeLang;
 
@@ -1094,23 +1086,16 @@
                 const visible = loadedStreams.filter(st => {
                     if (activeFilter === '4K' && st.resolution !== '4K') return false;
                     if (activeFilter === '1080p' && st.resolution !== '1080p') return false;
-                    if (activeLang.startsWith('sub:') && !(st.subtitle_languages || []).includes(activeLang.slice(4))) return false;
-                    else if (activeLang !== 'all' && !activeLang.startsWith('sub:') && !(st.languages || []).includes(activeLang)) return false;
+                    if (activeLang !== 'all' && !(st.languages || []).includes(activeLang)) return false;
                     return true;
                 });
 
                 streamList.replaceChildren(...visible.map(st => {
                     const langs = (st.languages || []).slice(0, 4);
-                    const subLangs = st.subtitle_languages || [];
-                    const subTag = subLangs.length ? el('span', {
-                        className: subLangs.includes('Portuguese') ? 'stream-tag stream-tag-accent' : 'stream-tag',
-                        text: `${t('Sub')}: ${subLangs.slice(0, 3).map(t).join(', ')}${subLangs.length > 3 ? ' +' + (subLangs.length - 3) : ''}`,
-                    }) : null;
                     const badges = [
                         st.resolution ? el('span', { className: st.resolution === '4K' ? 'stream-tag stream-tag-accent' : 'stream-tag', text: st.resolution }) : null,
                         st.cached ? el('span', { className: 'stream-tag', text: 'TB Instant' }) : null,
                         ...langs.map(l => el('span', { className: l === 'Portuguese' ? 'stream-tag stream-tag-accent' : 'stream-tag', text: t(l) })),
-                        subTag,
                         st.size_label ? el('span', { className: 'stream-tag', text: st.size_label }) : null,
                         el('span', { className: 'stream-tag', text: st.addon || 'Addon' }),
                     ].filter(Boolean);
