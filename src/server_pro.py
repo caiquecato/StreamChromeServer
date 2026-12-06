@@ -78,7 +78,9 @@ for _d in (DATA_DIR, SERVER_ROOT / 'Movies', SERVER_ROOT / 'Series'):
         pass
 SETTINGS_DAT = DATA_DIR / 'server_settings.dat'
 SUBTITLE_SETTINGS_DAT = DATA_DIR / 'subtitle_settings.dat'
-APP_VERSION = '1.1.9'
+APP_VERSION = '1.1.10'
+STREAM_PROCS_LOCK = threading.Lock()
+ACTIVE_STREAM_PROCS = {}
 INTEGRATION = WindowsIntegration(APP_DIRECTORY, DATA_DIR, APP_DIRECTORY / 'app.ico')
 UPDATER = Updater(APP_DIRECTORY, DATA_DIR, APP_VERSION)
 
@@ -959,10 +961,24 @@ class StreamProHandler(BaseHTTPRequestHandler):
         metadata = probe_media(source)
         max_h = int(query.get('maxh', ['0'])[0]) if str(query.get('maxh', ['0'])[0]).isdigit() else 0
         cmd = build_stream_command(source, metadata, seek, query.get('a', [''])[0], query.get('compat', ['0'])[0] == '1', max_height=max_h, use_nvenc=detect_nvenc())
+        client_key = str((self.client_address or ('local',))[0])
+        with STREAM_PROCS_LOCK:
+            prev_proc = ACTIVE_STREAM_PROCS.pop(client_key, None)
+        if prev_proc is not None and prev_proc.poll() is None:
+            try:
+                prev_proc.terminate()
+                prev_proc.wait(timeout=1.5)
+            except (OSError, subprocess.TimeoutExpired):
+                try:
+                    prev_proc.kill()
+                except OSError:
+                    pass
         with tempfile.TemporaryFile() as errors:
             try:
                 process = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors, creationflags=NO_WINDOW)
                 attach_to_server(process)
+                with STREAM_PROCS_LOCK:
+                    ACTIVE_STREAM_PROCS[client_key] = process
             except FileNotFoundError:
                 raise ValueError('FFmpeg not found. Install FFmpeg to play videos.') from None
             try:
@@ -981,6 +997,9 @@ class StreamProHandler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass
             finally:
+                with STREAM_PROCS_LOCK:
+                    if ACTIVE_STREAM_PROCS.get(client_key) is process:
+                        ACTIVE_STREAM_PROCS.pop(client_key, None)
                 if process.poll() is None:
                     process.terminate()
                     try:
