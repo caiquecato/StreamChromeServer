@@ -579,5 +579,25 @@ class ServerTests(unittest.TestCase):
                 resolved = mgr.resolve_streams('movie', 'tt1234567')
             self.assertEqual(len(resolved), 75)
 
+            with patch.object(mgr, 'list_addons', return_value=[{'name': 'AddonA', 'base_url': 'https://a.invalid', 'resources': ['stream']}]), \
+                 patch('stremio_imdb._http_json', side_effect=ValueError('Metadata service returned HTTP 403.')):
+                with self.assertRaises(ValueError) as ctx:
+                    mgr.resolve_streams('movie', 'tt1234567')
+            self.assertIn('AddonA: Metadata service returned HTTP 403.', str(ctx.exception))
+
+            def partial_side_effect(endpoint, timeout=55):
+                if 'a.invalid' in endpoint:
+                    raise ValueError('Could not reach the metadata service.')
+                return {'streams': [{'name': '🚀 FHD', 'description': '🗣️ 🇬🇧 | ⚡Ready (TB)', 'url': 'https://cdn.example.invalid/ok.mkv'}]}
+
+            addons = [
+                {'name': 'AddonA', 'base_url': 'https://a.invalid', 'resources': ['stream']},
+                {'name': 'AddonB', 'base_url': 'https://b.invalid', 'resources': ['stream']},
+            ]
+            with patch.object(mgr, 'list_addons', return_value=addons), \
+                 patch('stremio_imdb._http_json', side_effect=partial_side_effect):
+                partial = mgr.resolve_streams('movie', 'tt1234567')
+            self.assertEqual(len(partial), 1)
+
 if __name__ == '__main__':
     unittest.main()

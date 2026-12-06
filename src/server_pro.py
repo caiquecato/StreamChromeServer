@@ -79,7 +79,7 @@ for _d in (DATA_DIR, SERVER_ROOT / 'Movies', SERVER_ROOT / 'Series'):
         pass
 SETTINGS_DAT = DATA_DIR / 'server_settings.dat'
 SUBTITLE_SETTINGS_DAT = DATA_DIR / 'subtitle_settings.dat'
-APP_VERSION = '1.1.13'
+APP_VERSION = '1.1.14'
 STREAM_PROCS_LOCK = threading.Lock()
 ACTIVE_STREAM_PROCS = {}
 INTEGRATION = WindowsIntegration(APP_DIRECTORY, DATA_DIR, APP_DIRECTORY / 'app.ico')
@@ -574,7 +574,14 @@ class StreamProHandler(BaseHTTPRequestHandler):
                 stream_id = query.get('video_id', [''])[0] or (f'{imdb_id}:1:1' if kind == 'series' else imdb_id)
                 meta['local_matches'] = local_matches
                 include_streams = query.get('streams', ['1'])[0] != '0'
-                meta['streams'] = ADDONS.resolve_streams(kind, stream_id) if (include_streams and ADDONS.list_addons()) else []
+                if include_streams and ADDONS.list_addons():
+                    try:
+                        meta['streams'] = ADDONS.resolve_streams(kind, stream_id)
+                    except ValueError as err:
+                        meta['streams'] = []
+                        meta['streams_error'] = str(err)
+                else:
+                    meta['streams'] = []
                 self.send_json(meta)
             elif parsed.path == '/api/stremio/streams':
                 kind = query.get('kind', ['movie'])[0]

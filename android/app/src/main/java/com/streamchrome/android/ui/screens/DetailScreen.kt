@@ -96,7 +96,7 @@ fun DetailScreen(
     var showLangFilterDialog by remember { mutableStateOf(false) }
 
     val resolutionCounts = remember(state.streams) {
-        listOf("4K", "1080p", "720p", "480p", "SD").mapNotNull { res ->
+        listOf("4K", "1440p", "1080p", "720p", "480p", "SD").mapNotNull { res ->
             val count = state.streams.count { it.resolution.equals(res, ignoreCase = true) }
             if (count > 0) res to count else null
         }

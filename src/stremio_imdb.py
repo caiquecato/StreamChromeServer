@@ -628,27 +628,32 @@ class StremioAddonManager:
             raise ValueError('Invalid stream type.')
         if not VIDEO_ID_RE.match(str(video_id or '')):
             raise ValueError('Invalid Stremio video ID.')
-        addons = self.list_addons()
+        addons = [a for a in self.list_addons() if not a.get('resources') or 'stream' in a.get('resources', [])]
         if not addons:
             return []
 
         def query_one(addon):
             endpoint = f"{addon['base_url']}/stream/{kind}/{quote(video_id, safe=':')}.json"
             try:
-                payload = _http_json(endpoint, timeout=25)
-            except ValueError:
-                return []
+                payload = _http_json(endpoint, timeout=55)
+            except ValueError as err:
+                return [], f"{addon.get('name', 'Addon')}: {err}"
             streams = []
             for item in payload.get('streams', [])[:500]:
                 parsed = _parse_addon_stream(addon['name'], item, kind, video_id)
                 if parsed:
                     streams.append(parsed)
-            return streams
+            return streams, ''
 
         collected = []
+        errors = []
         with ThreadPoolExecutor(max_workers=min(6, len(addons))) as pool:
-            for chunk in pool.map(query_one, addons):
+            for chunk, err in pool.map(query_one, addons):
                 collected.extend(chunk)
+                if err:
+                    errors.append(err)
+        if not collected and errors:
+            raise ValueError(' · '.join(errors))
         return collected
 
     def resolve_subtitles(self, kind, video_id):

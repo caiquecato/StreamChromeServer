@@ -1,28 +1,42 @@
 package com.streamchrome.android.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+
+data class StreamFetchResult(
+    val streams: List<StreamSource>,
+    val errors: List<String>,
+)
 
 object StremioRepository {
 
     private const val CINEMETA_BASE = "https://v3-cinemeta.strem.io"
     private const val IMDB_SUGGEST_BASE = "https://v3.sg.media-imdb.com/suggestion"
     private const val USER_AGENT = "StreamChromeAndroid/1.2"
+    private val RETRYABLE_HTTP_REGEX = Regex("^HTTP (502|503|504|522|524)$")
+    private val HTTP_5XX_REGEX = Regex("HTTP (5\\d{2})")
 
     val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .callTimeout(65, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .build()
@@ -173,26 +187,69 @@ object StremioRepository {
         return Parsers.parseAddonManifest(normalized, raw)
     }
 
+    fun formatAddonError(addonName: String, err: Throwable): String {
+        val msg = err.message.orEmpty()
+        return when {
+            err is SocketTimeoutException || (err is InterruptedIOException && msg.contains("timeout", ignoreCase = true)) ->
+                "$addonName: timed out (>60s)"
+            err is UnknownHostException || err is ConnectException ->
+                "$addonName: connection/DNS error (check VPN)"
+            msg.contains("HTTP 403") ->
+                "$addonName: HTTP 403 (Cloudflare / VPN block)"
+            msg.contains("HTTP 429") ->
+                "$addonName: HTTP 429 (rate limit, retry soon)"
+            HTTP_5XX_REGEX.containsMatchIn(msg) -> {
+                val code = HTTP_5XX_REGEX.find(msg)?.groupValues?.get(1).orEmpty()
+                "$addonName: HTTP $code"
+            }
+            else -> "$addonName: ${msg.ifEmpty { err.javaClass.simpleName }}"
+        }
+    }
+
+    suspend fun fetchStreamsDetailed(
+        addons: List<AddonConfig>,
+        kind: String,
+        videoId: String,
+        preferredLangCode: String = "pt",
+    ): StreamFetchResult = coroutineScope {
+        val streamAddons = addons.filter { it.resources.isEmpty() || "stream" in it.resources }
+        if (streamAddons.isEmpty()) return@coroutineScope StreamFetchResult(emptyList(), emptyList())
+        val safeKind = if (kind == "series") "series" else "movie"
+        val encodedId = encodeUrlPart(videoId).replace("%3A", ":")
+        val jobs = streamAddons.map { addon ->
+            async {
+                val endpoint = "${addon.baseUrl}/stream/$safeKind/$encodedId.json"
+                var lastErr: Throwable? = null
+                for (attempt in 0..1) {
+                    try {
+                        val raw = getString(endpoint)
+                        return@async Parsers.parseAddonStreams(raw, addon.name) to null
+                    } catch (err: Exception) {
+                        if (err is CancellationException) throw err
+                        lastErr = err
+                        val retryable = err.message?.let { RETRYABLE_HTTP_REGEX.matches(it.trim()) } == true
+                        if (attempt == 0 && retryable) {
+                            delay(800)
+                        } else {
+                            break
+                        }
+                    }
+                }
+                emptyList<StreamSource>() to formatAddonError(addon.name, lastErr ?: IOException("Unknown error"))
+            }
+        }
+        val results = jobs.awaitAll()
+        val streams = results.flatMap { it.first }
+        val errors = results.mapNotNull { it.second }
+        StreamFetchResult(Parsers.sortStreams(streams, preferredLangCode), errors)
+    }
+
     suspend fun fetchStreams(
         addons: List<AddonConfig>,
         kind: String,
         videoId: String,
         preferredLangCode: String = "pt",
-    ): List<StreamSource> = coroutineScope {
-        if (addons.isEmpty()) return@coroutineScope emptyList()
-        val safeKind = if (kind == "series") "series" else "movie"
-        val encodedId = encodeUrlPart(videoId).replace("%3A", ":")
-        val jobs = addons.map { addon ->
-            async {
-                runCatching {
-                    val endpoint = "${addon.baseUrl}/stream/$safeKind/$encodedId.json"
-                    val raw = getString(endpoint)
-                    Parsers.parseAddonStreams(raw, addon.name)
-                }.getOrDefault(emptyList())
-            }
-        }
-        Parsers.sortStreams(jobs.awaitAll().flatten(), preferredLangCode)
-    }
+    ): List<StreamSource> = fetchStreamsDetailed(addons, kind, videoId, preferredLangCode).streams
 
     suspend fun fetchSubtitles(addons: List<AddonConfig>, kind: String, videoId: String): List<SubtitleItem> =
         coroutineScope {

@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
+import java.net.SocketTimeoutException
 
 class ParsersTest {
 
@@ -206,5 +208,40 @@ class ParsersTest {
         assertTrue(hdPt.summary.contains("🇨🇿"))
         assertTrue(hdPt.summary.contains("⚡Ready (TB)"))
         assertEquals(listOf(hdPt), Parsers.filterStreams(parsed, "720p", "pt"))
+    }
+
+    @Test
+    fun parseAddonManifest_stripsQueryAndHandlesPlaceholderAndErrors() {
+        val manifestJson = """{"id":"a","name":"TestAddon","resources":["stream"]}"""
+        val cfg = Parsers.parseAddonManifest("https://addons.example.com/tok/manifest.json?preset=1", manifestJson)
+        assertEquals("https://addons.example.com/tok", cfg.baseUrl)
+
+        val streamJson = """
+            {
+              "streams": [
+                {"name":"🔥4K UHD","description":"🎬 Movie | 🎥 BluRay REMUX 🎞️ HEVC | 🗣️ 🇬🇧 | 📦 60 GB | ⚡Ready (TB) 🔍StremThru Torz","url":"https://cdn.example.invalid/remux.mkv"},
+                {"name":"💩 Unknown","description":"🎬 Too Many Requests, Please Try In 26 Minute(s)","url":"#"}
+              ]
+            }
+        """.trimIndent()
+        val streams = Parsers.parseAddonStreams(streamJson, "TestAddon")
+        assertEquals(2, streams.size)
+        assertTrue(streams[0].isPlayable)
+        assertEquals("4K", streams[0].resolution)
+        assertTrue(streams[0].isCached)
+        assertFalse(streams[1].isPlayable)
+
+        assertEquals(
+            "TestAddon: timed out (>60s)",
+            StremioRepository.formatAddonError("TestAddon", SocketTimeoutException("timeout")),
+        )
+        assertEquals(
+            "TestAddon: HTTP 403 (Cloudflare / VPN block)",
+            StremioRepository.formatAddonError("TestAddon", IOException("HTTP 403")),
+        )
+        assertEquals(
+            "TestAddon: HTTP 429 (rate limit, retry soon)",
+            StremioRepository.formatAddonError("TestAddon", IOException("HTTP 429")),
+        )
     }
 }

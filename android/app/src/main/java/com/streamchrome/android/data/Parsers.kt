@@ -169,7 +169,7 @@ object Parsers {
                 }
             }
         }
-        val baseUrl = cleanUrl.removeSuffix("/manifest.json")
+        val baseUrl = cleanUrl.substringBefore('?').removeSuffix("/manifest.json")
         return AddonConfig(
             key = key,
             id = id,

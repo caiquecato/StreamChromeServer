@@ -326,19 +326,23 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
         streamsJob = viewModelScope.launch {
             try {
                 val streamsDeferred = async {
-                    StremioRepository.fetchStreams(configuredAddons, kind, videoId, preferredLang)
+                    StremioRepository.fetchStreamsDetailed(configuredAddons, kind, videoId, preferredLang)
                 }
                 val subsDeferred = async {
                     StremioRepository.fetchSubtitles(configuredAddons, kind, videoId)
                 }
-                val streams = streamsDeferred.await()
+                val result = streamsDeferred.await()
                 val subs = subsDeferred.await()
                 _detailState.update {
                     it.copy(
-                        streams = streams,
+                        streams = result.streams,
                         subtitles = subs,
                         streamsLoading = false,
-                        streamsError = if (streams.isEmpty()) strings().noSourcesFoundError else null,
+                        streamsError = when {
+                            result.streams.isNotEmpty() -> null
+                            result.errors.isNotEmpty() -> result.errors.joinToString(" · ")
+                            else -> strings().noSourcesFoundError
+                        },
                     )
                 }
             } catch (_: Exception) {
