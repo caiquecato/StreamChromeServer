@@ -4,13 +4,21 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.streamchrome.android.data.AddonConfig
+import com.streamchrome.android.data.AppLanguage
+import com.streamchrome.android.data.AppPreferences
 import com.streamchrome.android.data.AppStorage
+import com.streamchrome.android.data.AppStrings
+import com.streamchrome.android.data.AppUpdateInfo
+import com.streamchrome.android.data.AppUpdater
+import com.streamchrome.android.data.AppearanceStyle
 import com.streamchrome.android.data.EpisodeItem
 import com.streamchrome.android.data.MediaItem
 import com.streamchrome.android.data.MediaMeta
+import com.streamchrome.android.data.PosterDensity
 import com.streamchrome.android.data.StreamSource
 import com.streamchrome.android.data.StremioRepository
 import com.streamchrome.android.data.SubtitleItem
+import com.streamchrome.android.data.ThemeMode
 import com.streamchrome.android.data.WatchProgress
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -51,6 +59,17 @@ data class SettingsUiState(
     val isError: Boolean = false,
 )
 
+data class UpdateUiState(
+    val currentVersion: String = "1.0.0",
+    val checking: Boolean = false,
+    val downloading: Boolean = false,
+    val progressPct: Int = 0,
+    val info: AppUpdateInfo? = null,
+    val statusMessage: String? = null,
+    val isError: Boolean = false,
+    val downloadedApkPath: String? = null,
+)
+
 data class PlaybackLaunchRequest(
     val videoId: String,
     val imdbId: String,
@@ -67,11 +86,11 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
 
     private val storage = AppStorage(application)
 
+    private val _preferences = MutableStateFlow(storage.getPreferences())
+    val preferences: StateFlow<AppPreferences> = _preferences.asStateFlow()
+
     private val _addons = MutableStateFlow(storage.getAddons())
     val addons: StateFlow<List<AddonConfig>> = _addons.asStateFlow()
-
-    private val _translateSynopsisPt = MutableStateFlow(storage.getTranslateSynopsisPt())
-    val translateSynopsisPt: StateFlow<Boolean> = _translateSynopsisPt.asStateFlow()
 
     private val _watchProgressList = MutableStateFlow(storage.getWatchProgressList())
     val watchProgressList: StateFlow<List<WatchProgress>> = _watchProgressList.asStateFlow()
@@ -85,6 +104,11 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
     private val _settingsState = MutableStateFlow(SettingsUiState())
     val settingsState: StateFlow<SettingsUiState> = _settingsState.asStateFlow()
 
+    private val _updateState = MutableStateFlow(
+        UpdateUiState(currentVersion = AppUpdater.installedVersionName(application))
+    )
+    val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
+
     private val _activePlayback = MutableStateFlow<PlaybackLaunchRequest?>(null)
     val activePlayback: StateFlow<PlaybackLaunchRequest?> = _activePlayback.asStateFlow()
 
@@ -94,7 +118,41 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
 
     init {
         loadHome()
+        checkForUpdates(silent = true)
     }
+
+    private fun strings() = AppStrings.forLang(_preferences.value.language)
+
+    private fun updatePrefs(transform: (AppPreferences) -> AppPreferences) {
+        val next = transform(_preferences.value)
+        _preferences.value = next
+        storage.savePreferences(next)
+    }
+
+    fun setLanguage(language: AppLanguage) {
+        val prev = _preferences.value.language
+        if (prev == language) return
+        updatePrefs { it.copy(language = language) }
+        val activeMeta = _detailState.value.meta
+        if (activeMeta != null) {
+            loadDetail(activeMeta.kind, activeMeta.imdbId, _detailState.value.selectedEpisode?.id)
+        }
+    }
+
+    fun setStyle(style: AppearanceStyle) = updatePrefs { it.copy(style = style) }
+    fun setThemeMode(themeMode: ThemeMode) = updatePrefs { it.copy(themeMode = themeMode) }
+    fun setPosterDensity(density: PosterDensity) = updatePrefs { it.copy(posterDensity = density) }
+
+    fun setTranslateSynopses(enabled: Boolean) {
+        updatePrefs { it.copy(translateSynopses = enabled) }
+        val activeMeta = _detailState.value.meta
+        if (activeMeta != null) {
+            loadDetail(activeMeta.kind, activeMeta.imdbId, _detailState.value.selectedEpisode?.id)
+        }
+    }
+
+    fun setAutoResume(enabled: Boolean) = updatePrefs { it.copy(autoResume = enabled) }
+    fun setSeekStepSec(sec: Int) = updatePrefs { it.copy(seekStepSec = sec) }
 
     fun selectKind(kind: String) {
         if (_homeState.value.kind == kind) return
@@ -154,11 +212,11 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
                         error = null,
                     )
                 }
-            } catch (err: Exception) {
+            } catch (_: Exception) {
                 _homeState.update {
                     it.copy(
                         isLoading = false,
-                        error = err.message ?: "Não foi possível carregar o catálogo.",
+                        error = strings().catalogLoadError,
                     )
                 }
             }
@@ -172,10 +230,16 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
 
         detailJob = viewModelScope.launch {
             try {
+                val prefs = _preferences.value
+                val translateLang = if (prefs.translateSynopses && prefs.language != AppLanguage.EN) {
+                    prefs.language.code
+                } else {
+                    null
+                }
                 val meta = StremioRepository.fetchMeta(
                     kind = kind,
                     imdbId = imdbId,
-                    translateToPt = _translateSynopsisPt.value,
+                    translateLang = translateLang,
                 )
                 if (meta.kind == "series" && meta.seasons.isNotEmpty()) {
                     val matchedEp = if (!preferredVideoId.isNullOrBlank()) {
@@ -203,11 +267,11 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
                     _detailState.update { it.copy(meta = meta, isLoading = false) }
                     loadStreamsForVideoId(meta.kind, meta.imdbId)
                 }
-            } catch (err: Exception) {
+            } catch (_: Exception) {
                 _detailState.update {
                     it.copy(
                         isLoading = false,
-                        error = err.message ?: "Não foi possível carregar detalhes do título.",
+                        error = strings().titleUnavailable,
                     )
                 }
             }
@@ -241,12 +305,13 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
     private fun loadStreamsForVideoId(kind: String, videoId: String) {
         streamsJob?.cancel()
         val configuredAddons = _addons.value
+        val s = strings()
         if (configuredAddons.isEmpty()) {
             _detailState.update {
                 it.copy(
                     streams = emptyList(),
                     streamsLoading = false,
-                    streamsError = "Nenhum addon Stremio/AIOStreams configurado. Adicione um nas Configurações.",
+                    streamsError = s.noAddonsConfiguredError,
                     subtitles = emptyList(),
                 )
             }
@@ -257,10 +322,15 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
             it.copy(streams = emptyList(), streamsLoading = true, streamsError = null, subtitles = emptyList())
         }
 
+        val preferredLang = _preferences.value.language.code
         streamsJob = viewModelScope.launch {
             try {
-                val streamsDeferred = async { StremioRepository.fetchStreams(configuredAddons, kind, videoId) }
-                val subsDeferred = async { StremioRepository.fetchSubtitles(configuredAddons, kind, videoId) }
+                val streamsDeferred = async {
+                    StremioRepository.fetchStreams(configuredAddons, kind, videoId, preferredLang)
+                }
+                val subsDeferred = async {
+                    StremioRepository.fetchSubtitles(configuredAddons, kind, videoId)
+                }
                 val streams = streamsDeferred.await()
                 val subs = subsDeferred.await()
                 _detailState.update {
@@ -268,14 +338,14 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
                         streams = streams,
                         subtitles = subs,
                         streamsLoading = false,
-                        streamsError = if (streams.isEmpty()) "Nenhuma fonte encontrada para este título nos addons configurados." else null,
+                        streamsError = if (streams.isEmpty()) strings().noSourcesFoundError else null,
                     )
                 }
-            } catch (err: Exception) {
+            } catch (_: Exception) {
                 _detailState.update {
                     it.copy(
                         streamsLoading = false,
-                        streamsError = err.message ?: "Falha ao consultar fontes no AIOStreams.",
+                        streamsError = strings().streamsFetchError,
                     )
                 }
             }
@@ -289,11 +359,15 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
         val ep = if (meta.kind == "series") detail.selectedEpisode else null
         val videoId = ep?.id ?: meta.imdbId
         val subtitleLabel = if (ep != null) {
-            "T%02dE%02d · %s".format(ep.season, ep.episode, ep.title)
+            "S%02dE%02d · %s".format(ep.season, ep.episode, ep.title)
         } else {
             meta.year
         }
-        val resumeMs = storage.getProgress(videoId)?.positionMs ?: 0L
+        val resumeMs = if (_preferences.value.autoResume) {
+            storage.getProgress(videoId)?.positionMs ?: 0L
+        } else {
+            0L
+        }
         _activePlayback.value = PlaybackLaunchRequest(
             videoId = videoId,
             imdbId = meta.imdbId,
@@ -306,10 +380,6 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
             resumePositionMs = resumeMs,
         )
         return true
-    }
-
-    fun getSavedResumePosition(videoId: String): Long {
-        return storage.getProgress(videoId)?.positionMs ?: 0L
     }
 
     fun savePlaybackProgress(positionMs: Long, durationMs: Long) {
@@ -337,8 +407,9 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
 
     fun addAddon() {
         val raw = _settingsState.value.manifestInput.trim()
+        val s = strings()
         if (raw.isEmpty()) {
-            _settingsState.update { it.copy(message = "Cole a URL /manifest.json do AIOStreams.", isError = true) }
+            _settingsState.update { it.copy(message = s.pasteManifestError, isError = true) }
             return
         }
         viewModelScope.launch {
@@ -351,15 +422,15 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
                     it.copy(
                         manifestInput = "",
                         isValidating = false,
-                        message = "Addon \"${cfg.name}\" adicionado com sucesso.",
+                        message = strings().addonAddedMessage(cfg.name),
                         isError = false,
                     )
                 }
-            } catch (err: Exception) {
+            } catch (_: Exception) {
                 _settingsState.update {
                     it.copy(
                         isValidating = false,
-                        message = err.message ?: "Não foi possível validar o addon.",
+                        message = strings().addonValidateError,
                         isError = true,
                     )
                 }
@@ -369,17 +440,117 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
 
     fun removeAddon(key: String) {
         _addons.value = storage.removeAddon(key)
-        _settingsState.update { it.copy(message = "Addon removido.", isError = false) }
-    }
-
-    fun setTranslateSynopsisPt(enabled: Boolean) {
-        storage.setTranslateSynopsisPt(enabled)
-        _translateSynopsisPt.value = enabled
+        _settingsState.update { it.copy(message = strings().addonRemovedMessage, isError = false) }
     }
 
     fun clearWatchHistory() {
         storage.clearWatchProgress()
         _watchProgressList.value = emptyList()
-        _settingsState.update { it.copy(message = "Histórico de Continuar Assistindo limpo.", isError = false) }
+        _settingsState.update { it.copy(message = strings().historyClearedMessage, isError = false) }
+    }
+
+    fun checkForUpdates(silent: Boolean = false) {
+        val curState = _updateState.value
+        if (curState.checking || curState.downloading) return
+        val currentVersion = AppUpdater.installedVersionName(getApplication())
+        viewModelScope.launch {
+            _updateState.update {
+                it.copy(
+                    currentVersion = currentVersion,
+                    checking = true,
+                    statusMessage = if (silent) it.statusMessage else null,
+                    isError = false,
+                )
+            }
+            try {
+                val info = AppUpdater.checkLatest(currentVersion)
+                val msg = when {
+                    info.available -> strings().updateAvailable(info.latestVersion)
+                    !silent -> strings().upToDate
+                    else -> null
+                }
+                _updateState.update {
+                    it.copy(
+                        currentVersion = currentVersion,
+                        checking = false,
+                        info = info,
+                        statusMessage = msg,
+                        isError = false,
+                    )
+                }
+            } catch (_: Exception) {
+                _updateState.update {
+                    it.copy(
+                        currentVersion = currentVersion,
+                        checking = false,
+                        statusMessage = if (silent) it.statusMessage else strings().updateFailed,
+                        isError = !silent,
+                    )
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val state = _updateState.value
+        val info = state.info
+        if (state.downloading || info == null || !info.available) return
+        val context = getApplication<Application>()
+        val existingPath = state.downloadedApkPath
+        if (!existingPath.isNullOrBlank()) {
+            val cachedFile = java.io.File(existingPath)
+            if (cachedFile.isFile && cachedFile.length() > 0L) {
+                try {
+                    val launched = AppUpdater.installApk(context, cachedFile)
+                    _updateState.update {
+                        it.copy(
+                            statusMessage = if (launched) strings().updateAvailable(info.latestVersion) else strings().installPermissionHint,
+                            isError = false,
+                        )
+                    }
+                    return
+                } catch (_: Exception) {
+                    // Fall through to fresh download
+                }
+            }
+        }
+        viewModelScope.launch {
+            _updateState.update {
+                it.copy(
+                    downloading = true,
+                    progressPct = 0,
+                    statusMessage = strings().downloadingUpdate(0),
+                    isError = false,
+                )
+            }
+            try {
+                val file = AppUpdater.downloadApk(context, info) { pct ->
+                    _updateState.update {
+                        it.copy(
+                            progressPct = pct,
+                            statusMessage = strings().downloadingUpdate(pct),
+                        )
+                    }
+                }
+                val launched = AppUpdater.installApk(context, file)
+                _updateState.update {
+                    it.copy(
+                        downloading = false,
+                        progressPct = 100,
+                        downloadedApkPath = file.absolutePath,
+                        statusMessage = if (launched) strings().updateAvailable(info.latestVersion) else strings().installPermissionHint,
+                        isError = false,
+                    )
+                }
+            } catch (_: Exception) {
+                _updateState.update {
+                    it.copy(
+                        downloading = false,
+                        statusMessage = strings().updateFailed,
+                        isError = true,
+                    )
+                }
+            }
+        }
     }
 }

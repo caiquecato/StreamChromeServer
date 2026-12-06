@@ -5,27 +5,17 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Dark slate rounded square background -->
     <path
-        android:fillColor="#0B0F17"
-        android:pathData="M24,6h60a18,18 0 0,1 18,18v60a18,18 0 0,1 -18,18h-60a18,18 0 0,1 -18,-18v-60a18,18 0 0,1 18,-18z" />
+        android:fillColor="#171A1D"
+        android:pathData="M0,0h108v108h-108z" />
 
-    <!-- Subtle inner border frame -->
     <path
-        android:fillColor="#00000000"
-        android:pathData="M24,8h60a16,16 0 0,1 16,16v60a16,16 0 0,1 -16,16h-60a16,16 0 0,1 -16,-16v-60a16,16 0 0,1 16,-16z"
-        android:strokeWidth="2"
-        android:strokeColor="#1E293B" />
+        android:fillColor="#202529"
+        android:pathData="M54,28a26,26 0 1,0 0,52a26,26 0 1,0 0,-52z"
+        android:strokeWidth="1.8"
+        android:strokeColor="#343C45" />
 
-    <!-- Outer accent circle -->
     <path
-        android:fillColor="#141B29"
-        android:pathData="M54,24a30,30 0 1,0 0,60a30,30 0 1,0 0,-60z"
-        android:strokeWidth="2.5"
-        android:strokeColor="#3B82F6" />
-
-    <!-- Crisp blue play triangle -->
-    <path
-        android:fillColor="#3B82F6"
-        android:pathData="M45,38 L71,54 L45,70 Z" />
+        android:fillColor="#F5AB24"
+        android:pathData="M45,39 L71,54 L45,69 Z" />
 </vector>

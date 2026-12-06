@@ -1,5 +1,72 @@
 package com.streamchrome.android.data
 
+import java.util.Locale
+
+enum class AppLanguage(val code: String, val label: String) {
+    EN("en", "English"),
+    PT("pt", "Português"),
+    ES("es", "Español");
+
+    companion object {
+        fun fromCode(code: String?): AppLanguage? =
+            entries.firstOrNull { it.code.equals(code?.trim(), ignoreCase = true) }
+
+        fun fromSystem(): AppLanguage {
+            val lang = Locale.getDefault().language.lowercase(Locale.ROOT)
+            return when {
+                lang.startsWith("pt") -> PT
+                lang.startsWith("es") -> ES
+                else -> EN
+            }
+        }
+    }
+}
+
+enum class AppearanceStyle(val id: String, val displayName: String) {
+    CINEMA("cinema", "Cinema"),
+    CLASSIC("classic", "Classic"),
+    STUDIO("studio", "Studio"),
+    LIBRARY("library", "Library"),
+    GLASS("glass", "Quiet Glass");
+
+    companion object {
+        fun fromId(id: String?): AppearanceStyle =
+            entries.firstOrNull { it.id == id } ?: STUDIO
+    }
+}
+
+enum class ThemeMode(val id: String) {
+    SYSTEM("system"),
+    DARK("dark"),
+    LIGHT("light");
+
+    companion object {
+        fun fromId(id: String?): ThemeMode =
+            entries.firstOrNull { it.id == id } ?: DARK
+    }
+}
+
+enum class PosterDensity(val id: String) {
+    COMPACT("compact"),
+    STANDARD("standard"),
+    COMFORTABLE("comfortable");
+
+    companion object {
+        fun fromId(id: String?): PosterDensity =
+            entries.firstOrNull { it.id == id } ?: COMPACT
+    }
+}
+
+data class AppPreferences(
+    val language: AppLanguage = AppLanguage.fromSystem(),
+    val style: AppearanceStyle = AppearanceStyle.STUDIO,
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val posterDensity: PosterDensity = PosterDensity.COMPACT,
+    val translateSynopses: Boolean = true,
+    val autoResume: Boolean = true,
+    val seekStepSec: Int = 10,
+)
+
 data class MediaItem(
     val imdbId: String,
     val kind: String,

@@ -24,16 +24,18 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            StreamChromeTheme {
-                val vm: StreamChromeViewModel = viewModel()
+            val vm: StreamChromeViewModel = viewModel()
+            val preferences by vm.preferences.collectAsState()
+
+            StreamChromeTheme(preferences = preferences) {
                 val navController = rememberNavController()
 
                 val addons by vm.addons.collectAsState()
-                val translatePt by vm.translateSynopsisPt.collectAsState()
                 val progressList by vm.watchProgressList.collectAsState()
                 val homeState by vm.homeState.collectAsState()
                 val detailState by vm.detailState.collectAsState()
                 val settingsState by vm.settingsState.collectAsState()
+                val updateState by vm.updateState.collectAsState()
                 val activePlayback by vm.activePlayback.collectAsState()
 
                 NavHost(
@@ -43,6 +45,7 @@ class MainActivity : ComponentActivity() {
                     composable("home") {
                         HomeScreen(
                             state = homeState,
+                            preferences = preferences,
                             addons = addons,
                             continueWatching = progressList,
                             onSelectKind = vm::selectKind,
@@ -81,6 +84,7 @@ class MainActivity : ComponentActivity() {
 
                         DetailScreen(
                             state = detailState,
+                            appLanguage = preferences.language,
                             addons = addons,
                             watchProgressList = progressList,
                             onBack = { navController.popBackStack() },
@@ -99,6 +103,8 @@ class MainActivity : ComponentActivity() {
                     composable("player") {
                         PlayerScreen(
                             playback = activePlayback,
+                            appLanguage = preferences.language,
+                            seekStepSec = preferences.seekStepSec,
                             onSaveProgress = vm::savePlaybackProgress,
                             onBack = { navController.popBackStack() },
                         )
@@ -107,13 +113,22 @@ class MainActivity : ComponentActivity() {
                     composable("settings") {
                         SettingsScreen(
                             state = settingsState,
+                            updateState = updateState,
+                            preferences = preferences,
                             addons = addons,
-                            translateSynopsisPt = translatePt,
+                            onSelectStyle = vm::setStyle,
+                            onSelectThemeMode = vm::setThemeMode,
+                            onSelectPosterDensity = vm::setPosterDensity,
+                            onSelectLanguage = vm::setLanguage,
+                            onToggleTranslateSynopses = vm::setTranslateSynopses,
+                            onToggleAutoResume = vm::setAutoResume,
+                            onSelectSeekStepSec = vm::setSeekStepSec,
                             onManifestInputChange = vm::updateManifestInput,
                             onAddAddon = vm::addAddon,
                             onRemoveAddon = vm::removeAddon,
-                            onToggleTranslateSynopsis = vm::setTranslateSynopsisPt,
                             onClearHistory = vm::clearWatchHistory,
+                            onCheckUpdates = { vm.checkForUpdates(silent = false) },
+                            onDownloadAndInstallUpdate = vm::downloadAndInstallUpdate,
                             onBack = { navController.popBackStack() },
                         )
                     }

@@ -17,7 +17,7 @@ object StremioRepository {
 
     private const val CINEMETA_BASE = "https://v3-cinemeta.strem.io"
     private const val IMDB_SUGGEST_BASE = "https://v3.sg.media-imdb.com/suggestion"
-    private const val USER_AGENT = "StreamChromeAndroid/1.0"
+    private const val USER_AGENT = "StreamChromeAndroid/1.2"
 
     val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -39,7 +39,7 @@ object StremioRepository {
             .build()
         httpClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
-                throw IOException("Serviço retornou HTTP ${resp.code}")
+                throw IOException("HTTP ${resp.code}")
             }
             resp.body?.string().orEmpty()
         }
@@ -75,7 +75,7 @@ object StremioRepository {
         if (query.isNotEmpty()) {
             if (Parsers.isValidImdbId(query)) {
                 try {
-                    val meta = fetchMeta(safeKind, query, translateToPt = false)
+                    val meta = fetchMeta(safeKind, query, translateLang = null)
                     return@coroutineScope listOf(
                         MediaItem(
                             imdbId = meta.imdbId,
@@ -125,28 +125,30 @@ object StremioRepository {
         Parsers.parseCinemetaCatalog(raw, safeKind, limit = 48)
     }
 
-    suspend fun fetchMeta(kind: String, imdbId: String, translateToPt: Boolean = true): MediaMeta {
+    suspend fun fetchMeta(kind: String, imdbId: String, translateLang: String? = null): MediaMeta {
         val safeKind = if (kind == "series") "series" else "movie"
         if (!Parsers.isValidImdbId(imdbId)) {
-            throw IllegalArgumentException("IMDb ID inválido.")
+            throw IllegalArgumentException("Invalid IMDb ID.")
         }
         val raw = getString("$CINEMETA_BASE/meta/$safeKind/$imdbId.json")
         val meta = Parsers.parseCinemetaMeta(raw, safeKind, imdbId)
-        val desc = if (translateToPt && meta.description.isNotBlank()) {
-            translateToPortuguese(meta.description)
+        val desc = if (!translateLang.isNullOrBlank() && translateLang != "en" && meta.description.isNotBlank()) {
+            translateText(meta.description, translateLang)
         } else {
             meta.description
         }
         return meta.copy(description = desc)
     }
 
-    suspend fun translateToPortuguese(text: String): String {
+    suspend fun translateText(text: String, targetLang: String): String {
         val clean = text.trim()
-        if (clean.isEmpty()) return ""
-        translateCache[clean]?.let { return it }
+        val lang = targetLang.trim().lowercase().take(2)
+        if (clean.isEmpty() || lang !in setOf("pt", "es")) return clean
+        val cacheKey = "$lang:$clean"
+        translateCache[cacheKey]?.let { return it }
         return try {
             val encoded = encodeUrlPart(clean)
-            val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=pt&dt=t&q=$encoded"
+            val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$lang&dt=t&q=$encoded"
             val body = getString(url)
             val outer = JSONArray(body)
             val segments = outer.optJSONArray(0) ?: return clean
@@ -158,7 +160,7 @@ object StremioRepository {
             }
             val translated = sb.toString().trim().ifEmpty { clean }
             if (translateCache.size > 500) translateCache.clear()
-            translateCache[clean] = translated
+            translateCache[cacheKey] = translated
             translated
         } catch (_: Exception) {
             clean
@@ -171,22 +173,26 @@ object StremioRepository {
         return Parsers.parseAddonManifest(normalized, raw)
     }
 
-    suspend fun fetchStreams(addons: List<AddonConfig>, kind: String, videoId: String): List<StreamSource> =
-        coroutineScope {
-            if (addons.isEmpty()) return@coroutineScope emptyList()
-            val safeKind = if (kind == "series") "series" else "movie"
-            val encodedId = encodeUrlPart(videoId).replace("%3A", ":")
-            val jobs = addons.map { addon ->
-                async {
-                    runCatching {
-                        val endpoint = "${addon.baseUrl}/stream/$safeKind/$encodedId.json"
-                        val raw = getString(endpoint)
-                        Parsers.parseAddonStreams(raw, addon.name)
-                    }.getOrDefault(emptyList())
-                }
+    suspend fun fetchStreams(
+        addons: List<AddonConfig>,
+        kind: String,
+        videoId: String,
+        preferredLangCode: String = "pt",
+    ): List<StreamSource> = coroutineScope {
+        if (addons.isEmpty()) return@coroutineScope emptyList()
+        val safeKind = if (kind == "series") "series" else "movie"
+        val encodedId = encodeUrlPart(videoId).replace("%3A", ":")
+        val jobs = addons.map { addon ->
+            async {
+                runCatching {
+                    val endpoint = "${addon.baseUrl}/stream/$safeKind/$encodedId.json"
+                    val raw = getString(endpoint)
+                    Parsers.parseAddonStreams(raw, addon.name)
+                }.getOrDefault(emptyList())
             }
-            Parsers.sortStreams(jobs.awaitAll().flatten())
         }
+        Parsers.sortStreams(jobs.awaitAll().flatten(), preferredLangCode)
+    }
 
     suspend fun fetchSubtitles(addons: List<AddonConfig>, kind: String, videoId: String): List<SubtitleItem> =
         coroutineScope {

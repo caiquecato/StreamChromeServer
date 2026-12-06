@@ -8,9 +8,16 @@ import org.junit.Test
 class ParsersTest {
 
     @Test
+    fun decodeHtmlEntities_decodesApostrophesAndCommonEntities() {
+        assertEquals("Kate O'Flynn & Tom \"X\" <1>", Parsers.decodeHtmlEntities("Kate O&apos;Flynn &amp; Tom &quot;X&quot; &lt;1&gt;"))
+        assertEquals("It's", Parsers.decodeHtmlEntities("It&#39;s"))
+        assertEquals("O'Connor", Parsers.decodeHtmlEntities("O&#x27;Connor"))
+    }
+
+    @Test
     fun normalizeManifestUrl_convertsStremioSchemeAndValidates() {
-        val url = Parsers.normalizeManifestUrl("stremio://aiostreams.elfhosted.com/abc123/manifest.json")
-        assertEquals("https://aiostreams.elfhosted.com/abc123/manifest.json", url)
+        val url = Parsers.normalizeManifestUrl("stremio://addons.example.com/abc123/manifest.json")
+        assertEquals("https://addons.example.com/abc123/manifest.json", url)
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -25,57 +32,59 @@ class ParsersTest {
 
     @Test
     fun maskManifestUrl_hidesSecretTokenPath() {
-        val masked = Parsers.maskManifestUrl("https://aiostreams.example.com/secret-token-xyz/manifest.json")
-        assertEquals("https://aiostreams.example.com/••••/manifest.json", masked)
+        val masked = Parsers.maskManifestUrl("https://addons.example.com/secret-token-xyz/manifest.json")
+        assertEquals("https://addons.example.com/••••/manifest.json", masked)
     }
 
     @Test
     fun parseAddonManifest_extractsNameAndResources() {
         val json = """
             {
-              "id": "com.example.aio",
-              "name": "AIOStreams",
+              "id": "com.example.addon",
+              "name": "Stremio Test Addon",
               "description": "Unified streams",
               "resources": ["catalog", {"name": "stream"}, {"name": "subtitles"}]
             }
         """.trimIndent()
-        val cfg = Parsers.parseAddonManifest("https://aio.example.com/tok/manifest.json", json)
-        assertEquals("AIOStreams", cfg.name)
-        assertEquals("https://aio.example.com/tok", cfg.baseUrl)
+        val cfg = Parsers.parseAddonManifest("https://addons.example.com/tok/manifest.json", json)
+        assertEquals("Stremio Test Addon", cfg.name)
+        assertEquals("https://addons.example.com/tok", cfg.baseUrl)
         assertEquals(listOf("catalog", "stream", "subtitles"), cfg.resources)
     }
 
     @Test
-    fun parseCinemetaMeta_groupsAndSortsSeasonsAndEpisodes() {
+    fun parseCinemetaMeta_decodesCastEntitiesAndSortsSeasonsAndEpisodes() {
         val json = """
             {
               "meta": {
-                "name": "Breaking Bad",
-                "releaseInfo": "2008-2013",
-                "imdbRating": "9.5",
+                "name": "Widow&apos;s Bay",
+                "releaseInfo": "2026-",
+                "imdbRating": "8.1",
                 "description": null,
-                "genres": ["Crime", "Drama"],
+                "genres": ["Horror", "Mystery"],
+                "cast": ["Matthew Rhys", "Kate O&apos;Flynn"],
                 "videos": [
-                  {"id": "tt0903747:2:2", "season": 2, "episode": 2, "title": "Grilled"},
-                  {"id": "tt0903747:1:2", "season": 1, "episode": 2, "name": "Cat's in the Bag..."},
-                  {"id": "tt0903747:1:1", "season": 1, "episode": 1, "name": "Pilot"},
-                  {"id": "tt0903747:0:0", "season": 0, "episode": 0, "name": "Ignored"}
+                  {"id": "tt1234567:2:2", "season": 2, "episode": 2, "title": "Episode Two"},
+                  {"id": "tt1234567:1:2", "season": 1, "episode": 2, "name": "Lodging"},
+                  {"id": "tt1234567:1:1", "season": 1, "episode": 1, "name": "Welcome"},
+                  {"id": "tt1234567:0:0", "season": 0, "episode": 0, "name": "Ignored"}
                 ]
               }
             }
         """.trimIndent()
-        val meta = Parsers.parseCinemetaMeta(json, "series", "tt0903747")
-        assertEquals("Breaking Bad", meta.title)
+        val meta = Parsers.parseCinemetaMeta(json, "series", "tt1234567")
+        assertEquals("Widow's Bay", meta.title)
         assertEquals("", meta.description)
+        assertEquals(listOf("Matthew Rhys", "Kate O'Flynn"), meta.cast)
         assertEquals(2, meta.seasons.size)
         assertEquals(1, meta.seasons[0].season)
-        assertEquals(listOf("Pilot", "Cat's in the Bag..."), meta.seasons[0].episodes.map { it.title })
+        assertEquals(listOf("Welcome", "Lodging"), meta.seasons[0].episodes.map { it.title })
         assertEquals(2, meta.seasons[1].season)
         assertEquals(1, meta.seasons[1].episodes.size)
     }
 
     @Test
-    fun parseAddonStreams_extractsQualitySizeLanguageHeadersAndSorts() {
+    fun parseAddonStreams_extractsQualitySizeCanonicalLanguagesAndSorts() {
         val json = """
             {
               "streams": [
@@ -85,7 +94,7 @@ class ParsersTest {
                   "infoHash": "0123456789abcdef0123456789abcdef01234567"
                 },
                 {
-                  "name": "[TB⚡] AIOStreams 4K",
+                  "name": "[TB⚡] Torrent 4K",
                   "description": "Portuguese Dual Audio\nSub: English",
                   "url": "https://cdn.example.com/video.mkv",
                   "behaviorHints": {
@@ -102,7 +111,7 @@ class ParsersTest {
               ]
             }
         """.trimIndent()
-        val parsed = Parsers.sortStreams(Parsers.parseAddonStreams(json, "AIO"))
+        val parsed = Parsers.sortStreams(Parsers.parseAddonStreams(json, "Addon"), "pt")
         assertEquals(2, parsed.size)
 
         val top = parsed[0]
@@ -110,7 +119,7 @@ class ParsersTest {
         assertTrue(top.isCached)
         assertEquals("4K", top.resolution)
         assertEquals("5.00 GB", top.sizeLabel)
-        assertTrue("Português" in top.languages)
+        assertTrue("pt" in top.languages)
         assertEquals("TestPlayer/1.0", top.proxyHeaders["User-Agent"])
         assertEquals("https://ref.example.com", top.proxyHeaders["Referer"])
 
@@ -120,19 +129,82 @@ class ParsersTest {
     }
 
     @Test
-    fun parseAndSortSubtitles_prioritizesPortugueseThenEnglish() {
+    fun parseAndSortSubtitles_stripsV3PrefixAndNormalizesPtBr() {
         val json = """
             {
               "subtitles": [
                 {"id": "en1", "lang": "eng", "url": "https://subs.example.com/en.srt"},
-                {"id": "pt1", "lang": "pob", "url": "https://subs.example.com/ptbr.srt"},
+                {"id": "v3+113124032|MobLand.S01E01.WEB-DL.srt", "lang": "Portuguese (br)", "url": "https://subs.example.com/ptbr.srt"},
+                {"id": "pt2", "lang": "pob", "url": "https://subs.example.com/ptbr2.srt"},
                 {"id": "bad", "lang": "por", "url": "http://insecure.example.com/bad.srt"}
               ]
             }
         """.trimIndent()
         val subs = Parsers.sortSubtitles(Parsers.parseAddonSubtitles(json, "OpenSubtitles"))
-        assertEquals(2, subs.size)
-        assertEquals("pob", subs[0].lang)
-        assertEquals("eng", subs[1].lang)
+        assertEquals(3, subs.size)
+        assertEquals("pt-br", subs[0].lang)
+        assertEquals("MobLand.S01E01.WEB-DL.srt", subs[0].label)
+        assertEquals("pt-br", subs[1].lang)
+        assertEquals("eng", subs[2].lang)
+    }
+
+    @Test
+    fun filterStreams_filtersByResolutionAndLanguage() {
+        val s1 = StreamSource("A", "4K PT", "sum", "a.mkv", "https://a", "", "4K", "5 GB", 1, listOf("pt", "en"), true)
+        val s2 = StreamSource("A", "4K EN", "sum", "b.mkv", "https://b", "", "4K", "4 GB", 1, listOf("en"), true)
+        val s3 = StreamSource("A", "1080 PT", "sum", "c.mkv", "https://c", "", "1080p", "2 GB", 1, listOf("pt"), true)
+        val all = listOf(s1, s2, s3)
+
+        assertEquals(3, Parsers.filterStreams(all, "", "").size)
+        assertEquals(listOf(s1, s2), Parsers.filterStreams(all, "4K", ""))
+        assertEquals(listOf(s1, s3), Parsers.filterStreams(all, "", "pt"))
+        assertEquals(listOf(s1), Parsers.filterStreams(all, "4K", "pt"))
+    }
+
+    @Test
+    fun appStrings_localizesGenresAndAudioAcrossLanguages() {
+        assertEquals("Action", AppStrings.genreLabel("Action", AppLanguage.EN))
+        assertEquals("Ação", AppStrings.genreLabel("Action", AppLanguage.PT))
+        assertEquals("Acción", AppStrings.genreLabel("Action", AppLanguage.ES))
+        assertEquals("Portuguese", AppStrings.audioLangLabel("pt", AppLanguage.EN))
+        assertEquals("Português", AppStrings.audioLangLabel("pt", AppLanguage.PT))
+        assertEquals("Portugués", AppStrings.audioLangLabel("pt", AppLanguage.ES))
+    }
+
+    @Test
+    fun parseAddonStreams_supportsEmojiFlagsQhdFhdHdAndOverSixtyStreams() {
+        val extras = (0 until 71).joinToString(",") { i ->
+            """{"name":"🚀 FHD","description":"🗣️ 🇬🇧 | ⚡Ready (TB)","url":"https://cdn.example.invalid/$i.mkv"}"""
+        }
+        val json = """
+            {
+              "streams": [
+                {"name":"🔥4K UHD","description":"🎧 DTS-HD MA | TrueHD","url":"https://cdn.example.invalid/4k.mkv"},
+                {"name":"✨ QHD","description":"🗣️ 🇬🇧 Dublado","url":"https://cdn.example.invalid/qhd.mkv"},
+                {"name":"🚀 FHD","description":"🗣️ 🇬🇧📝 🇧🇷 | WEB-DL","url":"https://cdn.example.invalid/fhd.mkv"},
+                {"name":"💿 HD","description":"🗣️ 🇬🇧 / 🇧🇷📝 🇧🇷 / 🇨🇿 | 📦 2 GB | 📡 Comando | ⚡Ready (TB)","url":"https://cdn.example.invalid/hd-pt.mkv"},
+                $extras
+              ]
+            }
+        """.trimIndent()
+        val parsed = Parsers.parseAddonStreams(json, "AIOStreams")
+        assertEquals(75, parsed.size)
+        assertEquals("4K", parsed[0].resolution)
+        assertEquals("1440p", parsed[1].resolution)
+        assertTrue("pt" in parsed[1].languages)
+        assertEquals("1080p", parsed[2].resolution)
+        assertFalse("pt" in parsed[2].languages)
+        assertFalse(parsed[2].isCached)
+
+        val hdPt = parsed[3]
+        assertEquals("720p", hdPt.resolution)
+        assertEquals("💿 HD", hdPt.name)
+        assertTrue("pt" in hdPt.languages)
+        assertTrue("en" in hdPt.languages)
+        assertTrue(hdPt.isCached)
+        assertTrue(hdPt.summary.contains("🇧🇷"))
+        assertTrue(hdPt.summary.contains("🇨🇿"))
+        assertTrue(hdPt.summary.contains("⚡Ready (TB)"))
+        assertEquals(listOf(hdPt), Parsers.filterStreams(parsed, "720p", "pt"))
     }
 }

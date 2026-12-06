@@ -135,18 +135,54 @@ class AppStorage(context: Context) {
         prefs.edit().remove(KEY_PROGRESS).apply()
     }
 
-    fun getTranslateSynopsisPt(): Boolean {
-        return prefs.getBoolean(KEY_TRANSLATE_PT, true)
+    fun getPreferences(): AppPreferences {
+        val savedLang = AppLanguage.fromCode(prefs.getString(KEY_LANGUAGE, null))
+            ?: AppLanguage.fromSystem()
+        val style = AppearanceStyle.fromId(prefs.getString(KEY_STYLE, null))
+        val theme = ThemeMode.fromId(prefs.getString(KEY_THEME, null))
+        val density = PosterDensity.fromId(prefs.getString(KEY_POSTER_DENSITY, null))
+        val legacyPt = prefs.getBoolean(KEY_TRANSLATE_PT_LEGACY, true)
+        val translateSynopses = if (prefs.contains(KEY_TRANSLATE_SYNOPSES)) {
+            prefs.getBoolean(KEY_TRANSLATE_SYNOPSES, true)
+        } else {
+            legacyPt
+        }
+        val autoResume = prefs.getBoolean(KEY_AUTO_RESUME, true)
+        val seekStepSec = prefs.getInt(KEY_SEEK_STEP, 10).takeIf { it in setOf(10, 15, 30) } ?: 10
+        return AppPreferences(
+            language = savedLang,
+            style = style,
+            themeMode = theme,
+            posterDensity = density,
+            translateSynopses = translateSynopses,
+            autoResume = autoResume,
+            seekStepSec = seekStepSec,
+        )
     }
 
-    fun setTranslateSynopsisPt(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_TRANSLATE_PT, enabled).apply()
+    fun savePreferences(appPrefs: AppPreferences) {
+        prefs.edit()
+            .putString(KEY_LANGUAGE, appPrefs.language.code)
+            .putString(KEY_STYLE, appPrefs.style.id)
+            .putString(KEY_THEME, appPrefs.themeMode.id)
+            .putString(KEY_POSTER_DENSITY, appPrefs.posterDensity.id)
+            .putBoolean(KEY_TRANSLATE_SYNOPSES, appPrefs.translateSynopses)
+            .putBoolean(KEY_AUTO_RESUME, appPrefs.autoResume)
+            .putInt(KEY_SEEK_STEP, appPrefs.seekStepSec)
+            .apply()
     }
 
     companion object {
         private const val PREFS_NAME = "streamchrome_android_prefs"
         private const val KEY_ADDONS = "stremio_addons_v1"
         private const val KEY_PROGRESS = "watch_progress_v1"
-        private const val KEY_TRANSLATE_PT = "translate_synopsis_pt_v1"
+        private const val KEY_TRANSLATE_PT_LEGACY = "translate_synopsis_pt_v1"
+        private const val KEY_LANGUAGE = "app_language_v1"
+        private const val KEY_STYLE = "appearance_style_v1"
+        private const val KEY_THEME = "theme_mode_v1"
+        private const val KEY_POSTER_DENSITY = "poster_density_v1"
+        private const val KEY_TRANSLATE_SYNOPSES = "translate_synopses_v1"
+        private const val KEY_AUTO_RESUME = "auto_resume_v1"
+        private const val KEY_SEEK_STEP = "seek_step_sec_v1"
     }
 }

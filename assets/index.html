@@ -37,7 +37,7 @@
             <label class="field"> <span data-i18n="Theme">Theme</span> <select id="themeSelect" onchange="AppUI.update({theme:this.value})"><option value="dark" data-i18n="Dark">Dark</option><option value="light" data-i18n="Light">Light</option></select></label>
             <label class="field"> <span data-i18n="Language">Language</span> <select id="uiLanguage" aria-label="Language" onchange="AppUI.update({language:this.value})" data-i18n-aria="Language"><option value="en">English</option><option value="pt">Português</option><option value="es">Español</option></select></label>
         </div></section>
-              <section id="settingsLibrary" class="settings-section"><h2 data-i18n="Library">Library</h2><p data-i18n="New downloads are saved to Movies and Series. Existing Filmes folders remain readable.">New downloads are saved to Movies and Series. Existing Filmes folders remain readable.</p><dl id="settingsPaths" class="settings-paths"></dl><div class="settings-actions"><button type="button" class="btn btn-vlc" data-settings-folder="movies" data-i18n="Open Movies">Open Movies</button><button type="button" class="btn btn-vlc" data-settings-folder="series" data-i18n="Open Series">Open Series</button><button type="button" class="btn btn-vlc" id="settingsScan" data-i18n="Scan library">Scan library</button></div></section>
+              <section id="settingsLibrary" class="settings-section"><h2 data-i18n="Library">Library</h2><dl id="settingsPaths" class="settings-paths"></dl><div class="settings-actions"><button type="button" class="btn btn-vlc" data-settings-folder="movies" data-i18n="Open Movies">Open Movies</button><button type="button" class="btn btn-vlc" data-settings-folder="series" data-i18n="Open Series">Open Series</button><button type="button" class="btn btn-vlc" id="settingsScan" data-i18n="Scan library">Scan library</button></div></section>
               <section id="settingsSources" class="settings-section"><h2 data-i18n="Sources and subtitles">Sources and subtitles</h2><div class="settings-actions"><button type="button" class="btn btn-vlc" id="settingsAddons" data-i18n="Manage addons">Manage addons</button><button type="button" class="btn btn-vlc" onclick="openRemoteModal()" data-i18n="TV &amp; Remote">TV &amp; Remote</button></div>        <details class="settings" id="subtitleSettings">
             <summary> <span data-i18n="Subtitle settings">Subtitle settings</span> <span id="providerStatus"></span></summary>
             <p class="hint" data-i18n="Enter your keys once. They are protected by your Windows account and stored outside the project folder.">Enter your keys once. They are protected by your Windows account and stored outside the project folder.</p>
@@ -264,7 +264,12 @@
         if (typeof MediaSource === 'undefined' || typeof MediaSource.isTypeSupported !== 'function') return '';
         const c = forceH264 ? 'h264' : String(codec || '').toLowerCase();
         const candidates = c === 'hevc'
-            ? ['video/mp4; codecs="hvc1.1.6.L153.B0, mp4a.40.2"', 'video/mp4; codecs="hev1.1.6.L153.B0, mp4a.40.2"']
+            ? [
+                'video/mp4; codecs="hvc1.2.4.L153.B0, mp4a.40.2"',
+                'video/mp4; codecs="hvc1.1.6.L153.B0, mp4a.40.2"',
+                'video/mp4; codecs="hev1.2.4.L153.B0, mp4a.40.2"',
+                'video/mp4; codecs="hev1.1.6.L153.B0, mp4a.40.2"',
+            ]
             : c === 'av1'
                 ? ['video/mp4; codecs="av01.0.08M.08, mp4a.40.2"']
                 : ['video/mp4; codecs="avc1.640028, mp4a.40.2"', 'video/mp4; codecs="avc1.42E01E, mp4a.40.2"'];
@@ -285,7 +290,19 @@
                 video.src = streamUrl;
                 return;
             }
-            const waitUpdate = () => sb.updating ? new Promise(r => sb.addEventListener('updateend', r, { once: true })) : Promise.resolve();
+            const waitUpdate = () => (ms.readyState !== 'open' || !sb.updating)
+                ? Promise.resolve()
+                : new Promise(r => {
+                    const done = () => {
+                        sb.removeEventListener('updateend', done);
+                        sb.removeEventListener('error', done);
+                        sb.removeEventListener('abort', done);
+                        r();
+                    };
+                    sb.addEventListener('updateend', done, { once: true });
+                    sb.addEventListener('error', done, { once: true });
+                    sb.addEventListener('abort', done, { once: true });
+                });
             const bufferedAhead = () => {
                 for (let i = 0; i < video.buffered.length; i++) {
                     if (video.buffered.start(i) <= video.currentTime + 0.5 && video.buffered.end(i) >= video.currentTime) {
@@ -294,36 +311,71 @@
                 }
                 return 0;
             };
+            const removeRange = async (start, end) => {
+                if (ms.readyState !== 'open' || end <= start) return;
+                await waitUpdate();
+                if (ms.readyState !== 'open') return;
+                try { sb.remove(start, end); await waitUpdate(); } catch {}
+            };
             try {
                 const resp = await fetch(streamUrl, { signal: ctrl.signal });
                 if (!resp.ok || !resp.body) throw new Error('HTTP ' + resp.status);
                 const reader = resp.body.getReader();
-                while (!ctrl.signal.aborted && generation === playbackGeneration) {
-                    while (!ctrl.signal.aborted && generation === playbackGeneration && bufferedAhead() > 25) {
+                while (!ctrl.signal.aborted && generation === playbackGeneration && ms.readyState === 'open') {
+                    while (!ctrl.signal.aborted && generation === playbackGeneration && ms.readyState === 'open' && bufferedAhead() > 12) {
                         await new Promise(r => setTimeout(r, 350));
                     }
-                    if (ctrl.signal.aborted || generation !== playbackGeneration) break;
-                    if (video.currentTime > 30 && sb.buffered.length > 0 && sb.buffered.start(0) < video.currentTime - 20) {
-                        await waitUpdate();
-                        try { sb.remove(0, video.currentTime - 20); await waitUpdate(); } catch {}
+                    if (ctrl.signal.aborted || generation !== playbackGeneration || ms.readyState !== 'open') break;
+                    if (video.currentTime > 12 && sb.buffered.length > 0 && sb.buffered.start(0) < video.currentTime - 6) {
+                        await removeRange(0, video.currentTime - 6);
                     }
                     const { done, value } = await reader.read();
                     if (done) {
                         await waitUpdate();
-                        if (ms.readyState === 'open') { try { ms.endOfStream(); } catch {} }
+                        const pos = baseSeekSeconds + (video.currentTime || 0);
+                        if (movieTotalDuration > 30 && pos < movieTotalDuration - 15) {
+                            while (!ctrl.signal.aborted && generation === playbackGeneration && bufferedAhead() >= 2) {
+                                await new Promise(r => setTimeout(r, 250));
+                            }
+                            if (!ctrl.signal.aborted && generation === playbackGeneration && streamRecoveryCount < 6) {
+                                streamRecoveryCount++;
+                                notice('playerStatus', 'Reconnecting stream…');
+                                startPlayback(baseSeekSeconds + (video.currentTime || 0));
+                            }
+                        } else if (ms.readyState === 'open') {
+                            try { ms.endOfStream(); } catch {}
+                        }
                         break;
                     }
                     if (!value || !value.byteLength) continue;
                     await waitUpdate();
+                    if (ctrl.signal.aborted || generation !== playbackGeneration || ms.readyState !== 'open') break;
                     try {
                         sb.appendBuffer(value);
                         await waitUpdate();
                     } catch (err) {
                         if (err && err.name === 'QuotaExceededError') {
-                            await waitUpdate();
-                            try { sb.remove(0, Math.max(0, video.currentTime - 5)); await waitUpdate(); } catch {}
-                            sb.appendBuffer(value);
-                            await waitUpdate();
+                            let appended = false;
+                            for (let attempt = 1; attempt <= 4 && !ctrl.signal.aborted && generation === playbackGeneration && ms.readyState === 'open'; attempt++) {
+                                await removeRange(0, Math.max(0, video.currentTime - 2));
+                                if (attempt >= 2 && bufferedAhead() > 14) {
+                                    await removeRange(video.currentTime + 14, Infinity);
+                                }
+                                await new Promise(r => setTimeout(r, 250));
+                                if (ctrl.signal.aborted || generation !== playbackGeneration || ms.readyState !== 'open') break;
+                                await waitUpdate();
+                                try {
+                                    sb.appendBuffer(value);
+                                    await waitUpdate();
+                                    appended = true;
+                                    break;
+                                } catch (retryErr) {
+                                    if (!retryErr || retryErr.name !== 'QuotaExceededError') throw retryErr;
+                                }
+                            }
+                            if (!appended && !ctrl.signal.aborted && generation === playbackGeneration && ms.readyState === 'open') {
+                                throw err;
+                            }
                         } else {
                             throw err;
                         }
@@ -335,11 +387,14 @@
                     stopMseStream();
                     video.src = streamUrl;
                     video.play().catch(() => {});
-                } else if (streamRecoveryCount < 4) {
+                } else if (streamRecoveryCount < 6) {
                     streamRecoveryCount++;
                     notice('playerStatus', 'Reconnecting stream…');
                     startPlayback(baseSeekSeconds + video.currentTime);
                 }
+            } finally {
+                if (!ctrl.signal.aborted) { try { ctrl.abort(); } catch {} }
+                if (mseAbort === ctrl) mseAbort = null;
             }
         }, { once: true });
     }
@@ -754,47 +809,132 @@
     video.addEventListener('timeupdate', updateTimelineDisplay);
     video.addEventListener('loadedmetadata', () => { applyStreamSeek(); renderSubtitles(); showVideoResolution(); });
     let streamRecoveryCount = 0, stallWatchdog = null;
+    let lastProgressTime = 0, lastProgressAt = 0, lastGapNudgeAt = 0, smoothPlaySince = 0;
     function clearStallWatchdog() { clearTimeout(stallWatchdog); stallWatchdog = null; }
-    function armStallWatchdog() {
-        clearStallWatchdog();
-        if (video.paused || video.ended || !video.getAttribute('src') || streamRecoveryCount >= 4) return;
-        const stalledAt = video.currentTime || 0;
-        stallWatchdog = setTimeout(() => {
-            if (video.paused || video.ended || !video.getAttribute('src') || streamRecoveryCount >= 4) return;
-            if (Math.abs((video.currentTime || 0) - stalledAt) > 0.25) return;
-            streamRecoveryCount++;
-            notice('playerStatus', 'Reconnecting stream…');
-            startPlayback(baseSeekSeconds + stalledAt);
-        }, 6000);
+    function hasActiveVideo() {
+        return !video.paused && !video.ended && Boolean(video.getAttribute?.('src') || video.src);
     }
-    video.addEventListener('timeupdate', () => { clearStallWatchdog(); });
-    video.addEventListener('waiting', armStallWatchdog);
-    video.addEventListener('stalled', armStallWatchdog);
+    function recordPlaybackProgress(cur, now = Date.now()) {
+        if (Math.abs(cur - lastProgressTime) > 0.05) {
+            lastProgressTime = cur;
+            lastProgressAt = now;
+            if (!smoothPlaySince) smoothPlaySince = now;
+            if (streamRecoveryCount > 0 && now - smoothPlaySince > 5000) {
+                streamRecoveryCount = 0;
+            }
+            return true;
+        }
+        return false;
+    }
+    function findBufferedGapNextStart(cur) {
+        const buf = video.buffered;
+        if (!buf || !buf.length) return -1;
+        for (let i = 0; i < buf.length; i++) {
+            const start = buf.start(i);
+            if (start > cur + 0.01 && start <= cur + 3.0) {
+                return start;
+            }
+        }
+        return -1;
+    }
+    function armProgressHeartbeat() {
+        clearStallWatchdog();
+        if (!hasActiveVideo()) return;
+        const now = Date.now();
+        if (!lastProgressAt) {
+            lastProgressTime = video.currentTime || 0;
+            lastProgressAt = now;
+        }
+        stallWatchdog = setTimeout(() => {
+            stallWatchdog = null;
+            if (!hasActiveVideo()) return;
+            const checkNow = Date.now();
+            const cur = video.currentTime || 0;
+            if (recordPlaybackProgress(cur, checkNow)) {
+                armProgressHeartbeat();
+                return;
+            }
+            if (checkNow - lastProgressAt >= 3500) {
+                const gapStart = findBufferedGapNextStart(cur);
+                if (gapStart >= 0 && checkNow - lastGapNudgeAt >= 2000) {
+                    lastGapNudgeAt = checkNow;
+                    lastProgressAt = checkNow - 1500;
+                    try {
+                        video.currentTime = gapStart + 0.05;
+                        lastProgressTime = gapStart + 0.05;
+                        armProgressHeartbeat();
+                        return;
+                    } catch {}
+                }
+                if (streamRecoveryCount < 6) {
+                    streamRecoveryCount++;
+                    smoothPlaySince = 0;
+                    lastProgressAt = checkNow;
+                    notice('playerStatus', 'Reconnecting stream…');
+                    startPlayback(baseSeekSeconds + cur);
+                    return;
+                }
+            }
+            armProgressHeartbeat();
+        }, 1500);
+    }
+    function armStallWatchdog() { armProgressHeartbeat(); }
+    window.addEventListener('streamchrome:source-changing', () => {
+        clearStallWatchdog();
+        streamRecoveryCount = 0;
+        lastProgressTime = 0;
+        lastProgressAt = 0;
+        lastGapNudgeAt = 0;
+        smoothPlaySince = 0;
+    });
+    video.addEventListener('timeupdate', () => {
+        recordPlaybackProgress(video.currentTime || 0);
+        if (hasActiveVideo() && !stallWatchdog) armProgressHeartbeat();
+    });
+    video.addEventListener('waiting', () => { if (!stallWatchdog) armProgressHeartbeat(); });
+    video.addEventListener('stalled', () => { if (!stallWatchdog) armProgressHeartbeat(); });
     video.addEventListener('loadeddata', () => { window.setPlayerLoading?.(false); applyStreamSeek(); renderSubtitles(); });
     video.addEventListener('canplay', () => { window.setPlayerLoading?.(false); });
-    video.addEventListener('play', () => { updatePlayIcon(true); resetOverlayTimer(); startSubtitleFrames(); });
-    video.addEventListener('playing', () => { streamRecoveryCount = 0; clearStallWatchdog(); window.setPlayerLoading?.(false); notice('playerStatus', ''); });
-    video.addEventListener('pause', () => { clearStallWatchdog(); updatePlayIcon(false); resetOverlayTimer(); stopSubtitleFrames(); renderSubtitles(); });
+    video.addEventListener('play', () => {
+        lastProgressTime = video.currentTime || 0;
+        lastProgressAt = Date.now();
+        updatePlayIcon(true);
+        resetOverlayTimer();
+        startSubtitleFrames();
+        armProgressHeartbeat();
+    });
+    video.addEventListener('playing', () => {
+        lastProgressTime = video.currentTime || 0;
+        lastProgressAt = Date.now();
+        if (!smoothPlaySince) smoothPlaySince = lastProgressAt;
+        window.setPlayerLoading?.(false);
+        notice('playerStatus', '');
+        armProgressHeartbeat();
+    });
+    video.addEventListener('pause', () => { clearStallWatchdog(); smoothPlaySince = 0; updatePlayIcon(false); resetOverlayTimer(); stopSubtitleFrames(); renderSubtitles(); });
     video.addEventListener('ended', () => {
         clearStallWatchdog();
+        smoothPlaySince = 0;
         resetOverlayTimer(); updatePlayIcon(false); stopSubtitleFrames(); renderSubtitles();
         const pos = baseSeekSeconds + (video.currentTime || 0);
-        if (movieTotalDuration > 30 && pos < movieTotalDuration - 10 && streamRecoveryCount < 3) {
+        if (movieTotalDuration > 30 && pos < movieTotalDuration - 10 && streamRecoveryCount < 6) {
             streamRecoveryCount++;
             notice('playerStatus', 'Reconnecting stream…');
             startPlayback(pos);
         }
     });
     video.addEventListener('error', () => {
+        clearStallWatchdog();
+        smoothPlaySince = 0;
         window.setPlayerLoading?.(false);
         const pos = baseSeekSeconds + (video.currentTime || 0);
-        if (video.getAttribute('src') && pos > 1 && streamRecoveryCount < 3) {
+        if ((video.getAttribute?.('src') || video.src) && pos > 1 && streamRecoveryCount < 6) {
             streamRecoveryCount++;
             notice('playerStatus', 'Reconnecting stream…');
             startPlayback(pos);
             return;
         }
-        if (video.getAttribute('src')) notice('playerStatus', 'Playback failed. Try H.264 compatibility mode or Open in VLC.', true);
+        if (video.getAttribute?.('src') || video.src) notice('playerStatus', 'Playback failed. Try H.264 compatibility mode or Open in VLC.', true);
     });
     api('/api/settings').then(showProviderSettings).catch(() => notice('settingsStatus', 'Could not read the settings.', true));
     updateEpisodeFields();

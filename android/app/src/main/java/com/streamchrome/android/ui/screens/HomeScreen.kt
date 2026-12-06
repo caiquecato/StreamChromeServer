@@ -3,6 +3,7 @@ package com.streamchrome.android.ui.screens
 import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,8 +15,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -32,14 +35,20 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,46 +65,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.streamchrome.android.data.AddonConfig
+import com.streamchrome.android.data.AppLanguage
+import com.streamchrome.android.data.AppPreferences
+import com.streamchrome.android.data.AppStrings
 import com.streamchrome.android.data.MediaItem
+import com.streamchrome.android.data.PosterDensity
 import com.streamchrome.android.data.WatchProgress
 import com.streamchrome.android.ui.HomeUiState
 import com.streamchrome.android.ui.components.BadgePill
 import com.streamchrome.android.ui.components.FocusableCard
 import com.streamchrome.android.ui.components.FocusableChip
-import com.streamchrome.android.ui.theme.AppColors
+import com.streamchrome.android.ui.components.SegmentedToggle
+import com.streamchrome.android.ui.theme.LocalAppPalette
+import com.streamchrome.android.ui.theme.LocalStrings
 
 internal fun isTvDevice(context: Context): Boolean {
     val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
     return uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
 }
 
-internal fun genreLabelPt(raw: String): String = when (raw.lowercase()) {
-    "action" -> "Ação"
-    "adventure" -> "Aventura"
-    "animation" -> "Animação"
-    "biography" -> "Biografia"
-    "comedy" -> "Comédia"
-    "crime" -> "Crime"
-    "documentary" -> "Documentário"
-    "drama" -> "Drama"
-    "family" -> "Família"
-    "fantasy" -> "Fantasia"
-    "history" -> "História"
-    "horror" -> "Terror"
-    "music" -> "Música"
-    "mystery" -> "Mistério"
-    "romance" -> "Romance"
-    "sci-fi" -> "Ficção Científica"
-    "sport" -> "Esporte"
-    "thriller" -> "Suspense"
-    "war" -> "Guerra"
-    "western" -> "Faroeste"
-    else -> raw
-}
-
 @Composable
 fun HomeScreen(
     state: HomeUiState,
+    preferences: AppPreferences,
     addons: List<AddonConfig>,
     continueWatching: List<WatchProgress>,
     onSelectKind: (String) -> Unit,
@@ -109,78 +101,111 @@ fun HomeScreen(
     onOpenTitle: (kind: String, imdbId: String, videoId: String?) -> Unit,
 ) {
     val context = LocalContext.current
+    val palette = LocalAppPalette.current
+    val strings = LocalStrings.current
     val isTv = isTvDevice(context)
     val isWide = LocalConfiguration.current.screenWidthDp >= 720
     val horizontalPad = if (isTv) 32.dp else 14.dp
-    val gridMinWidth = if (isTv) 165.dp else 128.dp
+
+    val gridMinWidth = when (preferences.posterDensity) {
+        PosterDensity.COMPACT -> if (isTv) 142.dp else 108.dp
+        PosterDensity.STANDARD -> if (isTv) 168.dp else 132.dp
+        PosterDensity.COMFORTABLE -> if (isTv) 196.dp else 158.dp
+    }
+
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    val showSearchField = isWide || searchExpanded || state.searchInput.isNotEmpty() || state.appliedSearch.isNotEmpty()
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = gridMinWidth),
         modifier = Modifier
             .fillMaxSize()
-            .background(AppColors.Background),
+            .background(palette.background)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
         contentPadding = PaddingValues(
             start = horizontalPad,
             end = horizontalPad,
-            top = if (isTv) 20.dp else 12.dp,
+            top = if (isTv) 20.dp else 10.dp,
             bottom = 28.dp,
         ),
-        horizontalArrangement = Arrangement.spacedBy(if (isTv) 16.dp else 10.dp),
-        verticalArrangement = Arrangement.spacedBy(if (isTv) 18.dp else 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (isTv) 18.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isTv) 20.dp else 16.dp),
     ) {
-        // Top Header + Search
+        // Header + Search
         item(span = { GridItemSpan(maxLineSpan) }) {
             HomeTopBar(
                 isWide = isWide,
+                showSearchField = showSearchField,
                 kind = state.kind,
                 searchInput = state.searchInput,
                 appliedSearch = state.appliedSearch,
+                onToggleSearch = { searchExpanded = !searchExpanded },
                 onSelectKind = onSelectKind,
                 onSearchInputChange = onSearchInputChange,
                 onSearchSubmit = onSearchSubmit,
-                onSearchClear = onSearchClear,
+                onSearchClear = {
+                    searchExpanded = false
+                    onSearchClear()
+                },
                 onOpenSettings = onOpenSettings,
             )
         }
 
-        // Addon setup banner when empty
+        // Sleek Stremio Addon setup strip
         if (addons.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 FocusableCard(
                     onClick = onOpenSettings,
-                    containerColor = Color(0xFF1F1910),
-                    focusedColor = Color(0xFF2E2414),
+                    containerColor = palette.surface,
+                    showRestBorder = true,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Warning,
-                            contentDescription = null,
-                            tint = AppColors.Warning,
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.accent.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Tune,
+                                contentDescription = null,
+                                tint = palette.accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
                             Text(
-                                text = "Configure seu AIOStreams / Stremio addon",
-                                color = AppColors.TextPrimary,
+                                text = strings.setupAddonBannerTitle,
+                                color = palette.textPrimary,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "Sem nenhum addon configurado, você navega no catálogo mas ainda não há fontes de vídeo. Toque aqui para adicionar.",
-                                color = AppColors.TextMuted,
+                                text = strings.setupAddonBannerBody,
+                                color = palette.textMuted,
                                 fontSize = 12.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         BadgePill(
-                            text = "Configurar",
-                            backgroundColor = AppColors.Accent,
-                            textColor = Color.White,
+                            text = strings.configure,
+                            backgroundColor = palette.accent,
+                            textColor = palette.onAccent,
                         )
                     }
                 }
@@ -190,10 +215,10 @@ fun HomeScreen(
         // Continue Watching row
         if (continueWatching.isNotEmpty() && state.appliedSearch.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Continuar Assistindo",
-                        color = AppColors.TextPrimary,
+                        text = strings.continueWatching,
+                        color = palette.textPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -212,28 +237,23 @@ fun HomeScreen(
             }
         }
 
-        // Catalog filter (Populares / Top IMDb) + Genres
+        // Catalog Toggle + Genre Strip
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    FocusableChip(
-                        label = "Populares",
-                        selected = state.catalog == "top" && state.appliedSearch.isEmpty(),
-                        onClick = { onSelectCatalog("top") },
-                    )
-                    FocusableChip(
-                        label = "Top IMDb",
-                        selected = state.catalog == "imdbRating" && state.appliedSearch.isEmpty(),
-                        onClick = { onSelectCatalog("imdbRating") },
+                    SegmentedToggle(
+                        options = listOf("top" to strings.popular, "imdbRating" to strings.topImdb),
+                        selected = state.catalog,
+                        onSelect = onSelectCatalog,
                     )
                     if (state.appliedSearch.isNotEmpty()) {
                         BadgePill(
-                            text = "Busca: ${state.appliedSearch}",
-                            backgroundColor = AppColors.CardElevated,
-                            textColor = AppColors.FocusBorder,
+                            text = "\"${state.appliedSearch}\"",
+                            backgroundColor = palette.card,
+                            textColor = palette.focusBorder,
                         )
                     }
                 }
@@ -244,7 +264,7 @@ fun HomeScreen(
                     ) {
                         item {
                             FocusableChip(
-                                label = "Todos",
+                                label = strings.allGenres,
                                 selected = state.genre.isEmpty(),
                                 onClick = { if (state.genre.isNotEmpty()) onSelectGenre(state.genre) },
                                 fontSize = 12.sp,
@@ -252,7 +272,7 @@ fun HomeScreen(
                         }
                         items(state.genres, key = { it }) { g ->
                             FocusableChip(
-                                label = genreLabelPt(g),
+                                label = AppStrings.genreLabel(g, preferences.language),
                                 selected = state.genre == g,
                                 onClick = { onSelectGenre(g) },
                                 fontSize = 12.sp,
@@ -263,24 +283,28 @@ fun HomeScreen(
             }
         }
 
-        // Loading / Error / Empty / Poster Grid
+        // Catalog Grid
         when {
             state.isLoading -> {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 48.dp),
+                            .padding(vertical = 56.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CircularProgressIndicator(color = AppColors.Accent)
+                        CircularProgressIndicator(color = palette.accent)
                     }
                 }
             }
 
             state.error != null -> {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    FocusableCard(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+                    FocusableCard(
+                        onClick = onRetry,
+                        showRestBorder = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -290,13 +314,13 @@ fun HomeScreen(
                         ) {
                             Text(
                                 text = state.error,
-                                color = AppColors.Danger,
+                                color = palette.danger,
                                 fontSize = 14.sp,
                             )
                             BadgePill(
-                                text = "Tentar novamente",
-                                backgroundColor = AppColors.Accent,
-                                textColor = Color.White,
+                                text = strings.retry,
+                                backgroundColor = palette.accent,
+                                textColor = palette.onAccent,
                             )
                         }
                     }
@@ -308,12 +332,12 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 40.dp),
+                            .padding(vertical = 48.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "Nenhum título encontrado.",
-                            color = AppColors.TextMuted,
+                            text = strings.emptyCatalog,
+                            color = palette.textMuted,
                             fontSize = 14.sp,
                         )
                     }
@@ -322,7 +346,7 @@ fun HomeScreen(
 
             else -> {
                 items(state.items, key = { "${it.kind}_${it.imdbId}" }) { item ->
-                    PosterGridCard(
+                    PosterGridItem(
                         item = item,
                         onClick = { onOpenTitle(item.kind, item.imdbId, null) },
                     )
@@ -335,15 +359,19 @@ fun HomeScreen(
 @Composable
 private fun HomeTopBar(
     isWide: Boolean,
+    showSearchField: Boolean,
     kind: String,
     searchInput: String,
     appliedSearch: String,
+    onToggleSearch: () -> Unit,
     onSelectKind: (String) -> Unit,
     onSearchInputChange: (String) -> Unit,
     onSearchSubmit: () -> Unit,
     onSearchClear: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    val palette = LocalAppPalette.current
+    val strings = LocalStrings.current
     val keyboard = LocalSoftwareKeyboardController.current
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -354,46 +382,43 @@ private fun HomeTopBar(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(32.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(AppColors.Accent),
+                        .background(palette.accent),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = palette.onAccent,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
                 Text(
-                    text = "StreamChrome",
-                    color = AppColors.TextPrimary,
-                    fontSize = 19.sp,
+                    text = strings.appName,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = palette.textPrimary,
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                 )
             }
 
             if (isWide) {
-                FocusableChip(
-                    label = "Filmes",
-                    selected = kind == "movie",
-                    onClick = { onSelectKind("movie") },
-                )
-                FocusableChip(
-                    label = "Séries",
-                    selected = kind == "series",
-                    onClick = { onSelectKind("series") },
+                SegmentedToggle(
+                    options = listOf("movie" to strings.movies, "series" to strings.series),
+                    selected = kind,
+                    onSelect = onSelectKind,
                 )
             }
 
             Spacer(modifier = Modifier.weight(1f))
 
             if (isWide) {
-                SearchControls(
+                EmbeddedSearchField(
                     searchInput = searchInput,
                     appliedSearch = appliedSearch,
                     onSearchInputChange = onSearchInputChange,
@@ -405,30 +430,45 @@ private fun HomeTopBar(
                         keyboard?.hide()
                         onSearchClear()
                     },
-                    modifier = Modifier.width(340.dp),
+                    modifier = Modifier.width(320.dp),
                 )
+            } else {
+                FocusableCard(
+                    onClick = onToggleSearch,
+                    cornerRadius = 999.dp,
+                    containerColor = if (showSearchField) palette.accent else palette.surface,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = strings.searchAction,
+                        tint = if (showSearchField) palette.onAccent else palette.textPrimary,
+                        modifier = Modifier
+                            .padding(10.dp)
+                            .size(20.dp),
+                    )
+                }
             }
 
             FocusableCard(
                 onClick = onOpenSettings,
                 cornerRadius = 999.dp,
-                containerColor = AppColors.CardElevated,
+                containerColor = palette.surface,
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    modifier = Modifier.padding(horizontal = if (isWide) 13.dp else 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Settings,
-                        contentDescription = "Configurações",
-                        tint = AppColors.TextPrimary,
-                        modifier = Modifier.size(18.dp),
+                        contentDescription = strings.settings,
+                        tint = palette.textPrimary,
+                        modifier = Modifier.size(20.dp),
                     )
                     if (isWide) {
                         Text(
-                            text = "Configurações",
-                            color = AppColors.TextPrimary,
+                            text = strings.settings,
+                            color = palette.textPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                         )
@@ -438,30 +478,28 @@ private fun HomeTopBar(
         }
 
         if (!isWide) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FocusableChip(
-                    label = "Filmes",
-                    selected = kind == "movie",
-                    onClick = { onSelectKind("movie") },
-                )
-                FocusableChip(
-                    label = "Séries",
-                    selected = kind == "series",
-                    onClick = { onSelectKind("series") },
+            AnimatedVisibility(visible = showSearchField) {
+                EmbeddedSearchField(
+                    searchInput = searchInput,
+                    appliedSearch = appliedSearch,
+                    onSearchInputChange = onSearchInputChange,
+                    onSearchSubmit = {
+                        keyboard?.hide()
+                        onSearchSubmit()
+                    },
+                    onSearchClear = {
+                        keyboard?.hide()
+                        onSearchClear()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            SearchControls(
-                searchInput = searchInput,
-                appliedSearch = appliedSearch,
-                onSearchInputChange = onSearchInputChange,
-                onSearchSubmit = {
-                    keyboard?.hide()
-                    onSearchSubmit()
-                },
-                onSearchClear = {
-                    keyboard?.hide()
-                    onSearchClear()
-                },
+
+            SegmentedToggle(
+                options = listOf("movie" to strings.movies, "series" to strings.series),
+                selected = kind,
+                onSelect = onSelectKind,
+                fillWidth = true,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -469,7 +507,7 @@ private fun HomeTopBar(
 }
 
 @Composable
-private fun SearchControls(
+private fun EmbeddedSearchField(
     searchInput: String,
     appliedSearch: String,
     onSearchInputChange: (String) -> Unit,
@@ -477,62 +515,52 @@ private fun SearchControls(
     onSearchClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        OutlinedTextField(
-            value = searchInput,
-            onValueChange = onSearchInputChange,
-            singleLine = true,
-            placeholder = {
-                Text("Buscar título ou tt...", color = AppColors.TextMuted, fontSize = 13.sp)
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() }),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = AppColors.TextPrimary,
-                unfocusedTextColor = AppColors.TextPrimary,
-                focusedContainerColor = AppColors.Surface,
-                unfocusedContainerColor = AppColors.Surface,
-                focusedBorderColor = AppColors.FocusBorder,
-                unfocusedBorderColor = AppColors.BorderSubtle,
-                cursorColor = AppColors.Accent,
-            ),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.weight(1f),
-        )
+    val palette = LocalAppPalette.current
+    val strings = LocalStrings.current
 
-        FocusableCard(
-            onClick = onSearchSubmit,
-            cornerRadius = 10.dp,
-            containerColor = AppColors.Accent,
-            focusedColor = AppColors.FocusBorder,
-        ) {
-            Icon(
-                imageVector = Icons.Default.Search,
-                contentDescription = "Buscar",
-                tint = Color.White,
-                modifier = Modifier.padding(12.dp),
-            )
-        }
-
-        if (searchInput.isNotEmpty() || appliedSearch.isNotEmpty()) {
-            FocusableCard(
-                onClick = onSearchClear,
-                cornerRadius = 10.dp,
-                containerColor = AppColors.CardElevated,
-            ) {
+    OutlinedTextField(
+        value = searchInput,
+        onValueChange = onSearchInputChange,
+        singleLine = true,
+        placeholder = {
+            Text(strings.searchPlaceholder, color = palette.textMuted, fontSize = 13.sp)
+        },
+        leadingIcon = {
+            IconButton(onClick = onSearchSubmit) {
                 Icon(
-                    imageVector = Icons.Default.Clear,
-                    contentDescription = "Limpar busca",
-                    tint = AppColors.TextPrimary,
-                    modifier = Modifier.padding(12.dp),
+                    imageVector = Icons.Default.Search,
+                    contentDescription = strings.searchAction,
+                    tint = palette.textMuted,
+                    modifier = Modifier.size(19.dp),
                 )
             }
-        }
-    }
+        },
+        trailingIcon = if (searchInput.isNotEmpty() || appliedSearch.isNotEmpty()) {
+            {
+                IconButton(onClick = onSearchClear) {
+                    Icon(
+                        imageVector = Icons.Default.Clear,
+                        contentDescription = strings.clearSearch,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        } else null,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() }),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = palette.textPrimary,
+            unfocusedTextColor = palette.textPrimary,
+            focusedContainerColor = palette.surface,
+            unfocusedContainerColor = palette.surface,
+            focusedBorderColor = palette.focusBorder,
+            unfocusedBorderColor = palette.border,
+            cursorColor = palette.accent,
+        ),
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -541,16 +569,21 @@ private fun ContinueWatchingCard(
     isTv: Boolean,
     onClick: () -> Unit,
 ) {
-    FocusableCard(
-        onClick = onClick,
-        modifier = Modifier.width(if (isTv) 230.dp else 190.dp),
+    val palette = LocalAppPalette.current
+    Column(
+        modifier = Modifier.width(if (isTv) 228.dp else 184.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Column {
+        FocusableCard(
+            onClick = onClick,
+            cornerRadius = 10.dp,
+            containerColor = palette.card,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (isTv) 118.dp else 100.dp)
-                    .background(AppColors.CardElevated),
+                    .aspectRatio(16f / 10f),
             ) {
                 if (entry.poster.isNotBlank()) {
                     AsyncImage(
@@ -563,9 +596,9 @@ private fun ContinueWatchingCard(
                     Icon(
                         imageVector = Icons.Default.Movie,
                         contentDescription = null,
-                        tint = AppColors.TextMuted,
+                        tint = palette.textMuted,
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(30.dp)
                             .align(Alignment.Center),
                     )
                 }
@@ -574,7 +607,7 @@ private fun ContinueWatchingCard(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color(0xCC0B0F17)),
+                                colors = listOf(Color.Transparent, Color(0x99000000)),
                             )
                         )
                 )
@@ -583,59 +616,65 @@ private fun ContinueWatchingCard(
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(30.dp)
                         .align(Alignment.Center)
                         .clip(RoundedCornerShape(999.dp))
                         .background(Color(0x99000000))
-                        .padding(4.dp),
+                        .padding(5.dp),
+                )
+                LinearProgressIndicator(
+                    progress = { entry.progressFraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .align(Alignment.BottomCenter),
+                    color = palette.accent,
+                    trackColor = Color(0x55FFFFFF),
                 )
             }
-            LinearProgressIndicator(
-                progress = { entry.progressFraction },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp),
-                color = AppColors.Accent,
-                trackColor = AppColors.BorderSubtle,
+        }
+        Column(modifier = Modifier.padding(horizontal = 2.dp)) {
+            Text(
+                text = entry.title,
+                color = palette.textPrimary,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            if (entry.subtitle.isNotBlank()) {
                 Text(
-                    text = entry.title,
-                    color = AppColors.TextPrimary,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
+                    text = entry.subtitle,
+                    color = palette.textMuted,
+                    fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (entry.subtitle.isNotBlank()) {
-                    Text(
-                        text = entry.subtitle,
-                        color = AppColors.TextMuted,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
         }
     }
 }
 
 @Composable
-private fun PosterGridCard(
+private fun PosterGridItem(
     item: MediaItem,
     onClick: () -> Unit,
 ) {
-    FocusableCard(
-        onClick = onClick,
+    val palette = LocalAppPalette.current
+    Column(
         modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Column {
+        FocusableCard(
+            onClick = onClick,
+            cornerRadius = 10.dp,
+            containerColor = palette.card,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(2f / 3f)
-                    .background(AppColors.CardElevated),
+                    .aspectRatio(2f / 3f),
             ) {
                 Column(
                     modifier = Modifier
@@ -646,13 +685,13 @@ private fun PosterGridCard(
                     Icon(
                         imageVector = Icons.Default.Movie,
                         contentDescription = null,
-                        tint = AppColors.TextMuted,
-                        modifier = Modifier.size(32.dp),
+                        tint = palette.textMuted,
+                        modifier = Modifier.size(30.dp),
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = item.title,
-                        color = AppColors.TextMuted,
+                        color = palette.textMuted,
                         fontSize = 11.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -671,35 +710,35 @@ private fun PosterGridCard(
                 if (item.imdbRating.isNotBlank()) {
                     BadgePill(
                         text = "★ ${item.imdbRating}",
-                        backgroundColor = Color(0xCC0B0F17),
-                        textColor = AppColors.Warning,
+                        backgroundColor = Color(0xCC0D0E10),
+                        textColor = palette.warning,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(6.dp),
                     )
                 }
             }
+        }
 
-            Column(
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                text = item.title,
+                color = palette.textPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (item.year.isNotBlank()) {
                 Text(
-                    text = item.title,
-                    color = AppColors.TextPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    text = item.year,
+                    color = palette.textMuted,
+                    fontSize = 11.sp,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
-                if (item.year.isNotBlank()) {
-                    Text(
-                        text = item.year,
-                        color = AppColors.TextMuted,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                    )
-                }
             }
         }
     }

@@ -3,6 +3,7 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import hmac
+import html
 import json
 import re
 import secrets
@@ -25,23 +26,30 @@ ADDON_STREAMS = OrderedDict()
 ADDON_STREAMS_LOCK = threading.RLock()
 STREAM_ID_SECRET = secrets.token_bytes(32)
 
-_NOISE_EMOJI_RE = re.compile(r'[\U0001F300-\U0001FAFF\u2600-\u27BF]+')
-_PT_AUDIO_RE = re.compile(r'\b(portuguese|portugu[eê]s|pt-?br)\b|(\bpob\b|\bpor\b)', re.I)
+_PT_AUDIO_RE = re.compile(r'\b(?:portuguese|portugu[eê]s|pt-?br|dublad[oa]|nacional|pob|por)\b|🇧🇷|🇵🇹', re.I)
+_SUB_SPLIT_RE = re.compile(r'(?:\bsub(?:titles|s)?\s*:|📝)', re.I)
+_CACHED_TAG_RE = re.compile(r'(?<!-)\b(?:TB|RD|AD|PM)\b|(?<!WEB-)\bDL\b')
 _LANG_RULES = (
-    ('Portuguese', re.compile(r'\b(portuguese|portugu[eê]s|pt-?br|pob|por)\b', re.I)),
-    ('English', re.compile(r'\b(english|eng)\b', re.I)),
-    ('Spanish', re.compile(r'\b(spanish|espa[nñ]ol|latino|spa|esp)\b', re.I)),
-    ('French', re.compile(r'\b(french|fran[cç]ais|fre|fra)\b', re.I)),
-    ('German', re.compile(r'\b(german|deutsch|ger|deu)\b', re.I)),
-    ('Italian', re.compile(r'\b(italian|italiano|ita)\b', re.I)),
-    ('Japanese', re.compile(r'\b(japanese|jpn|jap)\b', re.I)),
-    ('Korean', re.compile(r'\b(korean|kor)\b', re.I)),
-    ('Ukrainian', re.compile(r'\b(ukrainian|ukr)\b', re.I)),
-    ('Russian', re.compile(r'\b(russian|rus)\b', re.I)),
-    ('Hindi', re.compile(r'\b(hindi|hin)\b', re.I)),
-    ('Dual Audio', re.compile(r'\b(dual\s*audio|multi)\b', re.I)),
+    ('Portuguese', re.compile(r'\b(?:portuguese|portugu[eê]s|pt-?br|dublad[oa]|nacional|pob|por)\b|🇧🇷|🇵🇹', re.I)),
+    ('English', re.compile(r'\b(?:english|eng)\b|🇬🇧|🇺🇸|🇦🇺|🇨🇦', re.I)),
+    ('Spanish', re.compile(r'\b(?:spanish|espa[nñ]ol|latino|spa|esp)\b|🇪🇸|🇲🇽|🇦🇷|🇨🇴|💃🏻?', re.I)),
+    ('French', re.compile(r'\b(?:french|fran[cç]ais|fre|fra)\b|🇫🇷', re.I)),
+    ('German', re.compile(r'\b(?:german|deutsch|ger|deu)\b|🇩🇪', re.I)),
+    ('Italian', re.compile(r'\b(?:italian|italiano|ita)\b|🇮🇹', re.I)),
+    ('Japanese', re.compile(r'\b(?:japanese|jpn|jap)\b|🇯🇵', re.I)),
+    ('Korean', re.compile(r'\b(?:korean|kor)\b|🇰🇷', re.I)),
+    ('Ukrainian', re.compile(r'\b(?:ukrainian|ukr)\b|🇺🇦', re.I)),
+    ('Russian', re.compile(r'\b(?:russian|rus)\b|🇷🇺', re.I)),
+    ('Hindi', re.compile(r'\b(?:hindi|hin)\b|🇮🇳', re.I)),
+    ('Dual Audio', re.compile(r'\b(?:dual\s*audio|multi|dual)\b', re.I)),
 )
-_RES_RE = re.compile(r'\b(2160p|4k|uhd|1080p|720p|480p)\b', re.I)
+_RES_RULES = (
+    ('4K', re.compile(r'\b(?:2160p|4k|uhd|ultra\s*hd)\b', re.I)),
+    ('1440p', re.compile(r'\b(?:1440p|qhd)\b', re.I)),
+    ('1080p', re.compile(r'\b(?:1080p|fhd|full\s*hd)\b', re.I)),
+    ('720p', re.compile(r'(?<![A-Za-z0-9-])(?:720p|hd)\b', re.I)),
+    ('480p', re.compile(r'\b480p\b', re.I)),
+)
 
 
 _TRANSLATE_CACHE = {}
@@ -74,7 +82,7 @@ def translate_text(text, target_lang='en'):
 
 
 def _detect_audio_languages(text):
-    audio_part = re.split(r'\bsub(?:titles|s)?\s*:', str(text or ''), maxsplit=1, flags=re.I)[0]
+    audio_part = _SUB_SPLIT_RE.split(str(text or ''), maxsplit=1)[0]
     return [label for label, pat in _LANG_RULES if pat.search(audio_part)]
 
 
@@ -131,10 +139,8 @@ def mask_manifest_url(url):
 
 
 def _clean_text(text):
-    value = str(text or '').replace('⚡', ' Instant ').replace('🌎', '').replace('📝', 'Sub: ')
-    value = _NOISE_EMOJI_RE.sub('', value)
-    value = re.sub(r'[ \t]+', ' ', value)
-    return value.strip()
+    value = html.unescape(str(text or ''))
+    return re.sub(r'[ \t]+', ' ', value).strip()
 
 
 def _format_size(size_bytes):
@@ -354,7 +360,7 @@ def _parse_addon_stream(addon_name, item, kind, video_id):
     raw_name = str(item.get('name') or addon_name).strip()
     raw_desc = str(item.get('description') or item.get('title') or '').strip()
 
-    clean_name = _clean_text(raw_name).replace('[TB Instant ]', '[TB Instant]')
+    clean_name = _clean_text(raw_name)
     filename = _clean_text(hints.get('filename') or '')
     desc_lines = []
     for line in raw_desc.splitlines():
@@ -362,15 +368,10 @@ def _parse_addon_stream(addon_name, item, kind, video_id):
         if not cleaned or (filename and filename in cleaned):
             continue
         desc_lines.append(cleaned)
-    summary = ' · '.join(desc_lines)[:220] or clean_name
+    summary = ' · '.join(desc_lines)[:320] or clean_name
 
     combined = f'{raw_name} {raw_desc} {filename}'
-    res_match = _RES_RE.search(combined)
-    resolution = res_match.group(1).upper() if res_match else 'SD'
-    if resolution in ('2160P', 'UHD'):
-        resolution = '4K'
-    elif resolution in ('1080P', '720P', '480P'):
-        resolution = resolution.lower()
+    resolution = next((label for label, pat in _RES_RULES if pat.search(combined)), 'SD')
 
     video_size = int(hints.get('videoSize') or 0) if str(hints.get('videoSize') or '').isdigit() else 0
     size_label = _format_size(video_size)
@@ -379,10 +380,17 @@ def _parse_addon_stream(addon_name, item, kind, video_id):
         if m_size:
             size_label = m_size.group(1).upper()
 
-    audio_part = re.split(r'\bsub(?:titles|s)?\s*:', combined, maxsplit=1, flags=re.I)[0]
+    audio_part = _SUB_SPLIT_RE.split(combined, maxsplit=1)[0]
     languages = _detect_audio_languages(combined)
     pt_audio = bool(_PT_AUDIO_RE.search(audio_part))
-    cached = bool(stream_url.startswith(('https://', 'http://')) and ('⚡' in raw_name or 'TB' in raw_name or 'RD' in raw_name or 'AD' in raw_name or 'instant' in combined.lower()))
+    cached = bool(
+        stream_url.startswith(('https://', 'http://'))
+        and (
+            '⚡' in combined
+            or re.search(r'\b(?:instant|ready)\b', combined, re.I)
+            or _CACHED_TAG_RE.search(combined)
+        )
+    )
 
     parts = video_id.split(':')
     imdb_id = parts[0]
@@ -631,7 +639,7 @@ class StremioAddonManager:
             except ValueError:
                 return []
             streams = []
-            for item in payload.get('streams', [])[:60]:
+            for item in payload.get('streams', [])[:500]:
                 parsed = _parse_addon_stream(addon['name'], item, kind, video_id)
                 if parsed:
                     streams.append(parsed)

@@ -515,5 +515,69 @@ class ServerTests(unittest.TestCase):
             saved = root / job['rel_path']
             self.assertEqual(saved.read_bytes(), full_data)
 
+    def test_stremio_parser_supports_emoji_flags_qhd_fhd_hd_and_over_60_streams(self):
+        import stremio_imdb
+
+        hd_pt = stremio_imdb._parse_addon_stream(
+            'AIOStreams',
+            {
+                'name': '💿 HD',
+                'description': 'Movie S01 E01 | 🎥 WEB-DL | 🗣️ 🇬🇧 / 🇧🇷📝 🇧🇷 / 🇨🇿 | 📦 2 GB 📊 4.43 Mbps | 📡 Comando | ⚡Ready (TB)',
+                'url': 'https://cdn.example.invalid/hd-pt.mkv',
+            },
+            'series',
+            'tt1234567:1:1',
+        )
+        self.assertEqual(hd_pt['resolution'], '720p')
+        self.assertEqual(hd_pt['name'], '💿 HD')
+        self.assertTrue(hd_pt['pt_audio'])
+        self.assertIn('Portuguese', hd_pt['languages'])
+        self.assertIn('English', hd_pt['languages'])
+        self.assertTrue(hd_pt['cached'])
+        self.assertIn('🇧🇷', hd_pt['summary'])
+        self.assertIn('🇨🇿', hd_pt['summary'])
+        self.assertIn('⚡Ready (TB)', hd_pt['summary'])
+
+        fhd = stremio_imdb._parse_addon_stream(
+            'AIOStreams',
+            {'name': '🚀 FHD', 'description': '🗣️ 🇬🇧📝 🇧🇷 | 📦 4 GB | WEB-DL', 'url': 'https://cdn.example.invalid/fhd.mkv'},
+            'movie',
+            'tt1234567',
+        )
+        self.assertEqual(fhd['resolution'], '1080p')
+        self.assertFalse(fhd['pt_audio'])
+        self.assertNotIn('Portuguese', fhd['languages'])
+        self.assertFalse(fhd['cached'])
+
+        qhd = stremio_imdb._parse_addon_stream(
+            'AIOStreams',
+            {'name': '✨ QHD', 'description': '🗣️ 🇬🇧 Dublado', 'url': 'https://cdn.example.invalid/qhd.mkv'},
+            'movie',
+            'tt1234567',
+        )
+        self.assertEqual(qhd['resolution'], '1440p')
+        self.assertTrue(qhd['pt_audio'])
+
+        uhd_dtshd = stremio_imdb._parse_addon_stream(
+            'AIOStreams',
+            {'name': '🔥4K UHD', 'description': '🎧 DTS-HD MA | TrueHD', 'url': 'https://cdn.example.invalid/4k.mkv'},
+            'movie',
+            'tt1234567',
+        )
+        self.assertEqual(uhd_dtshd['resolution'], '4K')
+
+        with tempfile.TemporaryDirectory() as td:
+            mgr = stremio_imdb.StremioAddonManager(Path(td) / 'settings.json')
+            many = {
+                'streams': [
+                    {'name': '🚀 FHD', 'description': '🗣️ 🇬🇧 | ⚡Ready (TB)', 'url': f'https://cdn.example.invalid/{i}.mkv'}
+                    for i in range(75)
+                ]
+            }
+            with patch.object(mgr, 'list_addons', return_value=[{'name': 'A', 'base_url': 'https://addon.invalid'}]), \
+                 patch('stremio_imdb._http_json', return_value=many):
+                resolved = mgr.resolve_streams('movie', 'tt1234567')
+            self.assertEqual(len(resolved), 75)
+
 if __name__ == '__main__':
     unittest.main()

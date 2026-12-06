@@ -6,9 +6,10 @@ function element(id){if(!elements.has(id))elements.set(id,{value:'',textContent:
  addEventListener(name,fn){if(id==='mainVideo')events.set(name,fn);},
  replaceChildren(...items){this.options=items;},add(option){this.options.push(option);}});return elements.get(id);}
 let finishInspection,inspectCount=0;
+const playbackBodies=[];
 const inspection=new Promise(resolve=>finishInspection=resolve);
 const context=vm.createContext({document:{getElementById:element},window:{addEventListener(){}},console,Option:class{constructor(label,value){this.textContent=label;this.value=value;}setAttribute(){}},URLSearchParams,PlayerHelpers:require('../assets/player_helpers.js'),setTimeout,clearTimeout,
- fetch:async(url,options)=>{if(url.includes('/api/inspect')){inspectCount++;return inspection;}return {ok:true,json:async()=>url.includes('/api/playback')?{start:0}:{}};}});
+ fetch:async(url,options)=>{if(url.includes('/api/inspect')){inspectCount++;return inspection;}if(url.includes('/api/playback')){playbackBodies.push(JSON.parse(options.body));return {ok:true,json:async()=>({start:0})};}return {ok:true,json:async()=>({})};}});
 context.document.documentElement={dataset:{}};context.document.body={dataset:{}};context.document.querySelectorAll=()=>[];
 context.AppUI=require('../assets/appearance.js').createController({document:context.document,storage:null,i18n:require('../assets/i18n.js'),optionConstructor:context.Option});
 vm.runInContext(script,context);
@@ -39,5 +40,31 @@ vm.runInContext(script,context);
  element('mainVideo').paused=true;context.resetOverlayTimer();
  assert.equal(element('playerWrapper').dataset.cursorHidden,'false');
  context.setTimeout=previousTimeout;
- console.log('Inspecao concorrente e posicao exata apos quadro-chave verificadas.');
+ context.MediaSource={isTypeSupported:m=>m.includes('hvc1.2.4.L153.B0')||m.includes('hvc1.1.6.L153.B0')};
+ assert.equal(context.pickMseMime('hevc',false),'video/mp4; codecs="hvc1.2.4.L153.B0, mp4a.40.2"');
+ delete context.MediaSource;
+ const vmDate=vm.runInContext('Date',context),prevDateNow=vmDate.now,prevClearTimeout=context.clearTimeout;
+ let fakeNow=100000,scheduled=null;
+ vmDate.now=()=>fakeNow;
+ context.clearTimeout=id=>{if(id===999)scheduled=null;};
+ context.setTimeout=fn=>{scheduled=fn;return 999;};
+ const vid=element('mainVideo');
+ vid.src='blob:mock';
+ vid.getAttribute=name=>(name==='src'?vid.src:'');
+ vid.paused=false;vid.ended=false;vid.currentTime=4.0;
+ vid.buffered={length:1,start:()=>4.5,end:()=>8.0};
+ events.get('play')();
+ assert.ok(scheduled,'play must arm progress heartbeat');
+ fakeNow+=3600;
+ scheduled();
+ assert.equal(vid.currentTime,4.55,'heartbeat must jump buffered micro-gap');
+ vid.buffered={length:0};
+ const beforeReconnects=playbackBodies.length;
+ fakeNow+=4000;
+ scheduled();
+ await new Promise(r=>previousTimeout(r,0));
+ assert.ok(playbackBodies.length>beforeReconnects,'heartbeat must reconnect frozen stream');
+ assert.equal(playbackBodies[playbackBodies.length-1].t,4.55);
+ vmDate.now=prevDateNow;context.setTimeout=previousTimeout;context.clearTimeout=prevClearTimeout;
+ console.log('Inspecao concorrente, MIME HEVC 10-bit e heartbeat anti-travamento verificados.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

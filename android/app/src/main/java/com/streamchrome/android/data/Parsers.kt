@@ -18,7 +18,7 @@ internal fun JSONArray?.toStringList(limit: Int = Int.MAX_VALUE): List<String> {
     for (i in 0 until length()) {
         if (out.size >= limit) break
         if (!isNull(i)) {
-            val s = opt(i)?.toString()?.trim().orEmpty()
+            val s = Parsers.decodeHtmlEntities(opt(i)?.toString()?.trim().orEmpty())
             if (s.isNotEmpty() && !s.equals("null", ignoreCase = true)) {
                 out.add(s)
             }
@@ -30,29 +30,40 @@ internal fun JSONArray?.toStringList(limit: Int = Int.MAX_VALUE): List<String> {
 object Parsers {
 
     private val IMDB_ID_REGEX = Regex("^tt\\d{7,10}$")
-    private val RES_REGEX = Regex("\\b(2160p|4k|uhd|1080p|720p|480p)\\b", RegexOption.IGNORE_CASE)
     private val SIZE_REGEX = Regex("(\\d+(?:[.,]\\d+)?\\s*(?:GB|MB))", RegexOption.IGNORE_CASE)
-    private val SUB_SPLIT_REGEX = Regex("\\bsub(?:titles|s)?\\s*:", RegexOption.IGNORE_CASE)
-    private val EMOJI_STRIP_REGEX = Regex("[\\x{1F300}-\\x{1FAFF}\\x{2600}-\\x{27BF}]+")
+    private val SUB_SPLIT_REGEX = Regex("(?:\\bsub(?:titles|s)?\\s*:|📝)", RegexOption.IGNORE_CASE)
+    private val CACHED_TAG_REGEX = Regex("(?<!-)\\b(?:TB|RD|AD|PM)\\b|(?<!WEB-)\\bDL\\b")
+    private val CACHED_WORD_REGEX = Regex("\\b(?:instant|ready)\\b", RegexOption.IGNORE_CASE)
+    private val NUMERIC_DEC_ENTITY = Regex("&#(\\d+);")
+    private val NUMERIC_HEX_ENTITY = Regex("&#x([0-9a-fA-F]+);")
+
+    private val RES_RULES: List<Pair<String, Regex>> = listOf(
+        "4K" to Regex("\\b(?:2160p|4k|uhd|ultra\\s*hd)\\b", RegexOption.IGNORE_CASE),
+        "1440p" to Regex("\\b(?:1440p|qhd)\\b", RegexOption.IGNORE_CASE),
+        "1080p" to Regex("\\b(?:1080p|fhd|full\\s*hd)\\b", RegexOption.IGNORE_CASE),
+        "720p" to Regex("(?<![A-Za-z0-9-])(?:720p|hd)\\b", RegexOption.IGNORE_CASE),
+        "480p" to Regex("\\b480p\\b", RegexOption.IGNORE_CASE),
+    )
 
     private val LANG_RULES: List<Pair<String, Regex>> = listOf(
-        "Português" to Regex("\\b(portuguese|portugu[eê]s|pt-?br|pob|por)\\b", RegexOption.IGNORE_CASE),
-        "Inglês" to Regex("\\b(english|eng)\\b", RegexOption.IGNORE_CASE),
-        "Espanhol" to Regex("\\b(spanish|espa[nñ]ol|latino|spa|esp)\\b", RegexOption.IGNORE_CASE),
-        "Francês" to Regex("\\b(french|fran[cç]ais|fre|fra)\\b", RegexOption.IGNORE_CASE),
-        "Alemão" to Regex("\\b(german|deutsch|ger|deu)\\b", RegexOption.IGNORE_CASE),
-        "Italiano" to Regex("\\b(italian|italiano|ita)\\b", RegexOption.IGNORE_CASE),
-        "Japonês" to Regex("\\b(japanese|jpn|jap)\\b", RegexOption.IGNORE_CASE),
-        "Coreano" to Regex("\\b(korean|kor)\\b", RegexOption.IGNORE_CASE),
-        "Dual Áudio" to Regex("\\b(dual\\s*audio|multi)\\b", RegexOption.IGNORE_CASE),
+        "pt" to Regex("\\b(?:portuguese|portugu[eê]s|pt-?br|dublad[oa]|nacional|pob|por)\\b|🇧🇷|🇵🇹", RegexOption.IGNORE_CASE),
+        "en" to Regex("\\b(?:english|eng)\\b|🇬🇧|🇺🇸|🇦🇺|🇨🇦", RegexOption.IGNORE_CASE),
+        "es" to Regex("\\b(?:spanish|espa[nñ]ol|latino|spa|esp)\\b|🇪🇸|🇲🇽|🇦🇷|🇨🇴|💃🏻?", RegexOption.IGNORE_CASE),
+        "fr" to Regex("\\b(?:french|fran[cç]ais|fre|fra)\\b|🇫🇷", RegexOption.IGNORE_CASE),
+        "de" to Regex("\\b(?:german|deutsch|ger|deu)\\b|🇩🇪", RegexOption.IGNORE_CASE),
+        "it" to Regex("\\b(?:italian|italiano|ita)\\b|🇮🇹", RegexOption.IGNORE_CASE),
+        "ja" to Regex("\\b(?:japanese|jpn|jap)\\b|🇯🇵", RegexOption.IGNORE_CASE),
+        "ko" to Regex("\\b(?:korean|kor)\\b|🇰🇷", RegexOption.IGNORE_CASE),
+        "dual" to Regex("\\b(?:dual\\s*audio|multi|dual)\\b", RegexOption.IGNORE_CASE),
     )
 
     private val RES_RANK = mapOf(
         "4K" to 0,
-        "1080p" to 1,
-        "720p" to 2,
-        "480p" to 3,
-        "SD" to 4,
+        "1440p" to 1,
+        "1080p" to 2,
+        "720p" to 3,
+        "480p" to 4,
+        "SD" to 5,
     )
 
     private val SUB_LANG_PRIORITY = mapOf(
@@ -65,6 +76,28 @@ object Parsers {
         "spa" to 3,
         "es" to 3,
     )
+
+    fun decodeHtmlEntities(raw: String): String {
+        if (!raw.contains('&')) return raw
+        var text = raw
+            .replace("&apos;", "'")
+            .replace("&#39;", "'")
+            .replace("&#039;", "'")
+            .replace("&#x27;", "'")
+            .replace("&quot;", "\"")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&nbsp;", " ")
+        text = NUMERIC_DEC_ENTITY.replace(text) { m ->
+            val code = m.groupValues[1].toIntOrNull()
+            if (code != null && code in 32..0x10FFFF) String(Character.toChars(code)) else m.value
+        }
+        text = NUMERIC_HEX_ENTITY.replace(text) { m ->
+            val code = m.groupValues[1].toIntOrNull(16)
+            if (code != null && code in 32..0x10FFFF) String(Character.toChars(code)) else m.value
+        }
+        return text.replace("&amp;", "&")
+    }
 
     fun isValidImdbId(value: String): Boolean = IMDB_ID_REGEX.matches(value.trim())
 
@@ -82,13 +115,13 @@ object Parsers {
         val uri = try {
             URI(text)
         } catch (_: Exception) {
-            throw IllegalArgumentException("URL de manifest inválida.")
+            throw IllegalArgumentException("Invalid manifest URL.")
         }
         val scheme = uri.scheme?.lowercase(Locale.ROOT).orEmpty()
         val host = uri.host?.trim().orEmpty()
         val path = uri.rawPath.orEmpty()
         if (scheme != "https" || host.isEmpty() || !uri.rawUserInfo.isNullOrEmpty() || !path.endsWith("/manifest.json")) {
-            throw IllegalArgumentException("Cole uma URL HTTPS válida terminando em /manifest.json.")
+            throw IllegalArgumentException("Paste a valid HTTPS URL ending in /manifest.json.")
         }
         return text
     }
@@ -118,10 +151,10 @@ object Parsers {
         val obj = JSONObject(json)
         val host = URI(cleanUrl).host.orEmpty()
         val key = sha256Short(cleanUrl)
-        val name = obj.str("name", host).take(80)
+        val name = decodeHtmlEntities(obj.str("name", host)).take(80)
         val rawId = obj.str("id", "addon-$key")
         val id = if (rawId.startsWith("http://") || rawId.startsWith("https://")) "addon-$key" else rawId
-        val description = obj.str("description", "").take(160)
+        val description = decodeHtmlEntities(obj.str("description", "")).take(160)
         val rawRes = obj.optJSONArray("resources")
         val resources = mutableListOf<String>()
         if (rawRes != null) {
@@ -179,8 +212,8 @@ object Parsers {
             if (!isValidImdbId(imdbId) || !seen.add(imdbId)) continue
             var kind = item.str("type", fallbackKind)
             if (kind != "movie" && kind != "series") kind = fallbackKind
-            val title = item.str("name").ifEmpty { item.str("title", imdbId) }
-            val year = item.str("releaseInfo").ifEmpty { item.str("year") }.take(9)
+            val title = decodeHtmlEntities(item.str("name").ifEmpty { item.str("title", imdbId) })
+            val year = decodeHtmlEntities(item.str("releaseInfo").ifEmpty { item.str("year") }).take(9)
             out.add(
                 MediaItem(
                     imdbId = imdbId,
@@ -216,7 +249,7 @@ object Parsers {
                 MediaItem(
                     imdbId = imdbId,
                     kind = kind,
-                    title = entry.str("l", imdbId),
+                    title = decodeHtmlEntities(entry.str("l", imdbId)),
                     year = entry.str("y").take(9),
                     imdbRating = "",
                     poster = poster,
@@ -230,7 +263,7 @@ object Parsers {
     fun parseCinemetaMeta(json: String, kind: String, imdbId: String): MediaMeta {
         val root = JSONObject(json)
         val meta = root.optJSONObject("meta")
-            ?: throw IllegalStateException("Título não encontrado no catálogo.")
+            ?: throw IllegalStateException("Title not found.")
         val seasonsMap = linkedMapOf<Int, MutableList<EpisodeItem>>()
         val videos = meta.optJSONArray("videos")
         if (videos != null) {
@@ -240,14 +273,14 @@ object Parsers {
                 val episode = vid.optInt("episode", 0)
                 if (season <= 0 && episode <= 0) continue
                 val epId = vid.str("id", "$imdbId:$season:$episode")
-                val epTitle = vid.str("name").ifEmpty { vid.str("title", "Episódio $episode") }
+                val epTitle = decodeHtmlEntities(vid.str("name").ifEmpty { vid.str("title", "Episode $episode") })
                 seasonsMap.getOrPut(season) { mutableListOf() }.add(
                     EpisodeItem(
                         id = epId,
                         season = season,
                         episode = episode,
                         title = epTitle,
-                        overview = vid.str("overview"),
+                        overview = decodeHtmlEntities(vid.str("overview")),
                         thumbnail = vid.str("thumbnail"),
                         released = vid.str("released").take(10),
                     )
@@ -263,11 +296,11 @@ object Parsers {
         return MediaMeta(
             imdbId = imdbId,
             kind = kind,
-            title = meta.str("name", imdbId),
-            year = meta.str("releaseInfo").ifEmpty { meta.str("year") },
-            runtime = meta.str("runtime"),
+            title = decodeHtmlEntities(meta.str("name", imdbId)),
+            year = decodeHtmlEntities(meta.str("releaseInfo").ifEmpty { meta.str("year") }),
+            runtime = decodeHtmlEntities(meta.str("runtime")),
             imdbRating = meta.str("imdbRating"),
-            description = meta.str("description"),
+            description = decodeHtmlEntities(meta.str("description")),
             genres = meta.optJSONArray("genres").toStringList(limit = 5),
             cast = meta.optJSONArray("cast").toStringList(limit = 8),
             director = meta.optJSONArray("director").toStringList(limit = 3),
@@ -288,25 +321,20 @@ object Parsers {
     }
 
     private fun cleanAddonText(raw: String): String {
-        var text = raw
-            .replace("⚡", " Instant ")
-            .replace("🌎", "")
-            .replace("📝", "Sub: ")
-        text = EMOJI_STRIP_REGEX.replace(text, "")
-        return text.replace(Regex("[ \\t]+"), " ").trim()
+        return decodeHtmlEntities(raw).replace(Regex("[ \\t]+"), " ").trim()
     }
 
     private fun detectAudioLanguages(combinedText: String): List<String> {
         val audioPart = combinedText.split(SUB_SPLIT_REGEX, limit = 2).firstOrNull().orEmpty()
-        return LANG_RULES.mapNotNull { (label, pattern) ->
-            if (pattern.containsMatchIn(audioPart)) label else null
+        return LANG_RULES.mapNotNull { (code, pattern) ->
+            if (pattern.containsMatchIn(audioPart)) code else null
         }
     }
 
     fun parseAddonStreams(json: String, addonName: String): List<StreamSource> {
         val obj = JSONObject(json)
         val arr = obj.optJSONArray("streams") ?: return emptyList()
-        val limit = minOf(arr.length(), 60)
+        val limit = minOf(arr.length(), 500)
         val out = ArrayList<StreamSource>(limit)
 
         for (i in 0 until limit) {
@@ -319,20 +347,15 @@ object Parsers {
             val rawName = item.str("name", addonName)
             val rawDesc = item.str("description").ifEmpty { item.str("title") }
             val filename = cleanAddonText(hints?.str("filename").orEmpty()).take(180)
-            val cleanName = cleanAddonText(rawName).replace("[TB Instant ]", "[TB Instant]").take(90)
+            val cleanName = cleanAddonText(rawName).take(90)
 
             val descLines = rawDesc.lines()
                 .map { cleanAddonText(it) }
                 .filter { it.isNotEmpty() && (filename.isEmpty() || !it.contains(filename)) }
-            val summary = descLines.joinToString(" · ").take(220).ifEmpty { cleanName }
+            val summary = descLines.joinToString(" · ").take(320).ifEmpty { cleanName }
 
             val combined = "$rawName $rawDesc $filename"
-            val resRaw = RES_REGEX.find(combined)?.groupValues?.get(1)?.uppercase(Locale.ROOT) ?: "SD"
-            val resolution = when (resRaw) {
-                "4K", "2160P", "UHD" -> "4K"
-                "1080P", "720P", "480P" -> resRaw.lowercase(Locale.ROOT)
-                else -> "SD"
-            }
+            val resolution = RES_RULES.firstOrNull { (_, pattern) -> pattern.containsMatchIn(combined) }?.first ?: "SD"
 
             val videoSize = hints?.optLong("videoSize", 0L)?.coerceAtLeast(0L) ?: 0L
             var sizeLabel = formatSizeBytes(videoSize)
@@ -343,11 +366,9 @@ object Parsers {
             val languages = detectAudioLanguages(combined)
             val isDirectHttp = url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
             val isCached = isDirectHttp && (
-                rawName.contains("⚡") ||
-                    rawName.contains("TB") ||
-                    rawName.contains("RD") ||
-                    rawName.contains("AD") ||
-                    combined.contains("instant", ignoreCase = true)
+                combined.contains("⚡") ||
+                    CACHED_WORD_REGEX.containsMatchIn(combined) ||
+                    CACHED_TAG_REGEX.containsMatchIn(combined)
                 )
 
             val proxyHeaders = linkedMapOf<String, String>()
@@ -385,15 +406,45 @@ object Parsers {
         return out
     }
 
-    fun sortStreams(streams: List<StreamSource>): List<StreamSource> {
+    fun sortStreams(streams: List<StreamSource>, preferredLangCode: String = "pt"): List<StreamSource> {
         return streams.sortedWith(
             compareBy<StreamSource>(
                 { !it.isPlayable },
                 { !it.isCached },
                 { RES_RANK[it.resolution] ?: 5 },
-                { "Português" !in it.languages && "Dual Áudio" !in it.languages },
+                { preferredLangCode !in it.languages && "dual" !in it.languages },
             )
         )
+    }
+
+    fun filterStreams(
+        streams: List<StreamSource>,
+        resolution: String = "",
+        langCode: String = "",
+    ): List<StreamSource> {
+        return streams.filter { stream ->
+            val resOk = resolution.isBlank() || stream.resolution.equals(resolution, ignoreCase = true)
+            val langOk = langCode.isBlank() || langCode in stream.languages
+            resOk && langOk
+        }
+    }
+
+    fun normalizeSubtitleLang(rawLang: String): String {
+        return when (val clean = rawLang.trim().lowercase(Locale.ROOT)) {
+            "portuguese (br)", "portuguese (brazil)", "pt-br", "pt_br", "pob" -> "pt-br"
+            "portuguese" -> "por"
+            "english" -> "eng"
+            "spanish" -> "spa"
+            "" -> "und"
+            else -> clean
+        }
+    }
+
+    fun cleanSubtitleRelease(rawId: String): String {
+        return decodeHtmlEntities(rawId)
+            .replace(Regex("^v3\\+\\d+\\|", RegexOption.IGNORE_CASE), "")
+            .trim()
+            .take(60)
     }
 
     fun parseAddonSubtitles(json: String, addonName: String): List<SubtitleItem> {
@@ -405,12 +456,9 @@ object Parsers {
             val item = arr.optJSONObject(i) ?: continue
             val url = item.str("url")
             if (!url.startsWith("https://", ignoreCase = true)) continue
-            val lang = item.str("lang", "und").lowercase(Locale.ROOT)
-            val rel = item.str("id").take(60)
-            val label = buildString {
-                append(lang.uppercase(Locale.ROOT))
-                if (rel.isNotEmpty()) append(" · $rel")
-            }
+            val lang = normalizeSubtitleLang(item.str("lang", "und"))
+            val rel = cleanSubtitleRelease(item.str("id"))
+            val label = rel.ifEmpty { addonName }
             out.add(SubtitleItem(url = url, lang = lang, label = label, addonName = addonName))
         }
         return out

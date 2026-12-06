@@ -1135,7 +1135,7 @@
                     ? `${t('Stremio Addon Streams')} · S${String(epObj.season).padStart(2, '0')}E${String(epObj.episode).padStart(2, '0')}`
                     : t('Stremio Addon Streams');
                 streamFilters.hidden = true;
-                streamList.replaceChildren(el('p', { className: 'notice', text: t('Fetching AIOStreams sources…') }));
+                streamList.replaceChildren(el('p', { className: 'notice', text: t('Fetching addon sources…') }));
                 try {
                     const sData = await callApi(`/api/stremio/streams?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(videoId)}`);
                     if (gen !== streamFetchGen) return;
@@ -1196,7 +1196,7 @@
                     onClick: () => { sNum = s.season; drawS(); },
                 })));
                 drawS();
-                nodes.push(el('p', { className: 'notice', text: t('Click an episode below to load AIOStreams watch and download sources.') }), sPills, batchButton, epWrap);
+                nodes.push(el('p', { className: 'notice', text: t('Click an episode below to load watch and download sources.') }), sPills, batchButton, epWrap);
                 if (initialVideoId && targetEp) setTimeout(() => loadStreamsFor(targetEp.id, targetEp), 0);
             } else {
                 setTimeout(() => loadStreamsFor(meta.imdb_id, null), 0);

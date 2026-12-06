@@ -3,6 +3,7 @@ package com.streamchrome.android.ui.screens
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -11,7 +12,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -19,9 +19,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,11 +32,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -83,14 +84,20 @@ import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.streamchrome.android.data.AppLanguage
+import com.streamchrome.android.data.LocalizedStrings
 import com.streamchrome.android.data.StremioRepository
 import com.streamchrome.android.ui.PlaybackLaunchRequest
+import com.streamchrome.android.ui.components.CastDialog
 import com.streamchrome.android.ui.components.FocusableCard
-import com.streamchrome.android.ui.theme.AppColors
+import com.streamchrome.android.ui.theme.LocalAppPalette
+import com.streamchrome.android.ui.theme.LocalStrings
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -119,24 +126,38 @@ private fun formatDurationMs(ms: Long): String {
     }
 }
 
-private fun friendlyLanguageName(code: String?): String {
+private fun friendlyLanguageName(
+    code: String?,
+    appLanguage: AppLanguage,
+    strings: LocalizedStrings,
+): String {
     val raw = code?.trim()?.lowercase(Locale.ROOT).orEmpty()
-    return when (raw) {
-        "pt", "por", "pt-br", "pob" -> "Português"
-        "en", "eng", "en-us" -> "Inglês"
-        "es", "spa", "es-419" -> "Espanhol"
-        "fr", "fre", "fra" -> "Francês"
-        "de", "ger", "deu" -> "Alemão"
-        "it", "ita" -> "Italiano"
-        "ja", "jpn" -> "Japonês"
-        "ko", "kor" -> "Coreano"
-        "ru", "rus" -> "Russo"
-        "", "und" -> "Desconhecido"
-        else -> Locale(raw).displayLanguage.replaceFirstChar { it.uppercase() }.ifBlank { raw.uppercase() }
+    if (raw.isEmpty() || raw == "und") return strings.unknownTrack
+    if (raw in setOf("pt-br", "pt_br", "pob")) return strings.ptBrLabel
+    val iso = when (raw) {
+        "pt", "por" -> "pt"
+        "en", "eng", "en-us" -> "en"
+        "es", "spa", "es-419" -> "es"
+        "fr", "fre", "fra" -> "fr"
+        "de", "ger", "deu" -> "de"
+        "it", "ita" -> "it"
+        "ja", "jpn" -> "ja"
+        "ko", "kor" -> "ko"
+        "ru", "rus" -> "ru"
+        else -> raw
     }
+    val displayLocale = Locale(appLanguage.code)
+    return Locale(iso).getDisplayLanguage(displayLocale)
+        .replaceFirstChar { it.uppercase(displayLocale) }
+        .ifBlank { raw.uppercase(Locale.ROOT) }
 }
 
-private fun collectTracks(player: ExoPlayer, trackType: Int): List<TrackChoice> {
+private fun collectTracks(
+    player: ExoPlayer,
+    trackType: Int,
+    appLanguage: AppLanguage,
+    strings: LocalizedStrings,
+): List<TrackChoice> {
     val list = mutableListOf<TrackChoice>()
     var counter = 1
     for (group in player.currentTracks.groups) {
@@ -144,7 +165,7 @@ private fun collectTracks(player: ExoPlayer, trackType: Int): List<TrackChoice> 
         for (i in 0 until group.length) {
             if (!group.isTrackSupported(i)) continue
             val fmt = group.getTrackFormat(i)
-            val lang = friendlyLanguageName(fmt.language)
+            val lang = friendlyLanguageName(fmt.language, appLanguage, strings)
             val rawLabel = fmt.label?.trim().orEmpty()
             val metaParts = buildList {
                 if (rawLabel.isNotEmpty() && !rawLabel.equals(lang, ignoreCase = true)) {
@@ -156,8 +177,8 @@ private fun collectTracks(player: ExoPlayer, trackType: Int): List<TrackChoice> 
             }
             val display = if (metaParts.isNotEmpty()) {
                 "$lang (${metaParts.joinToString(" · ")})"
-            } else if (lang == "Desconhecido") {
-                "Faixa $counter"
+            } else if (lang == strings.unknownTrack) {
+                strings.trackNumber(counter)
             } else {
                 lang
             }
@@ -179,9 +200,14 @@ private fun collectTracks(player: ExoPlayer, trackType: Int): List<TrackChoice> 
 @Composable
 fun PlayerScreen(
     playback: PlaybackLaunchRequest?,
+    appLanguage: AppLanguage = AppLanguage.EN,
+    seekStepSec: Int = 10,
     onSaveProgress: (positionMs: Long, durationMs: Long) -> Unit,
     onBack: () -> Unit,
 ) {
+    val palette = LocalAppPalette.current
+    val strings = LocalStrings.current
+
     if (playback == null) {
         Box(
             modifier = Modifier
@@ -189,10 +215,10 @@ fun PlayerScreen(
                 .background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
-            FocusableCard(onClick = onBack) {
+            FocusableCard(onClick = onBack, containerColor = palette.card) {
                 Text(
-                    text = "Stream não selecionado. Voltar",
-                    color = AppColors.TextPrimary,
+                    text = strings.noStreamSelected,
+                    color = palette.textPrimary,
                     modifier = Modifier.padding(16.dp),
                 )
             }
@@ -202,21 +228,29 @@ fun PlayerScreen(
 
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
+    val seekStepMs = seekStepSec.coerceAtLeast(5) * 1000L
 
-    // Keep screen awake + hide system bars while in player
     DisposableEffect(activity) {
+        val prevOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if (!isTvDevice(context)) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
         val window = activity?.window
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller?.hide(WindowInsetsCompat.Type.systemBars())
         onDispose {
+            activity?.requestedOrientation = prevOrientation
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             controller?.show(WindowInsetsCompat.Type.systemBars())
         }
     }
 
-    val exoPlayer = remember(playback.videoId, playback.stream.url) {
+    var useDvHevcFallback by remember(playback.videoId, playback.stream.url) { mutableStateOf(false) }
+    var fallbackSeekMs by remember(playback.videoId, playback.stream.url) { mutableLongStateOf(playback.resumePositionMs) }
+
+    val exoPlayer = remember(playback.videoId, playback.stream.url, useDvHevcFallback) {
         val dataSourceFactory = OkHttpDataSource.Factory(StremioRepository.httpClient).apply {
             if (playback.stream.proxyHeaders.isNotEmpty()) {
                 setDefaultRequestProperties(playback.stream.proxyHeaders)
@@ -224,9 +258,31 @@ fun PlayerScreen(
         }
         val mediaSourceFactory = DefaultMediaSourceFactory(context)
             .setDataSourceFactory(dataSourceFactory)
-        ExoPlayer.Builder(context)
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
+            .apply {
+                if (useDvHevcFallback) {
+                    setMediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+                        val effectiveMime = if (mimeType.equals(MimeTypes.VIDEO_DOLBY_VISION, ignoreCase = true)) {
+                            MimeTypes.VIDEO_H265
+                        } else {
+                            mimeType
+                        }
+                        MediaCodecSelector.DEFAULT.getDecoderInfos(
+                            effectiveMime,
+                            requiresSecureDecoder,
+                            requiresTunnelingDecoder,
+                        )
+                    }
+                }
+            }
+        ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(mediaSourceFactory)
             .build().apply {
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setPreferredAudioLanguage(appLanguage.code)
+                    .setPreferredTextLanguage(appLanguage.code)
+                    .build()
                 val subtitleConfigs = playback.subtitles.map { sub ->
                     val mime = if (sub.url.contains(".vtt", ignoreCase = true)) {
                         MimeTypes.TEXT_VTT
@@ -245,8 +301,9 @@ fun PlayerScreen(
                     .setSubtitleConfigurations(subtitleConfigs)
                     .build()
                 setMediaItem(item)
-                if (playback.resumePositionMs > 0L) {
-                    seekTo(playback.resumePositionMs)
+                val initialSeek = if (useDvHevcFallback) fallbackSeekMs else playback.resumePositionMs
+                if (initialSeek > 0L) {
+                    seekTo(initialSeek)
                 }
                 prepare()
                 playWhenReady = true
@@ -265,6 +322,7 @@ fun PlayerScreen(
     var interactionTick by remember { mutableIntStateOf(0) }
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubDialog by remember { mutableStateOf(false) }
+    var showCastDialog by remember { mutableStateOf(false) }
 
     val playPauseFocus = remember { FocusRequester() }
     val rootFocus = remember { FocusRequester() }
@@ -283,7 +341,21 @@ fun PlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                playerError = error.localizedMessage ?: "Erro ao reproduzir este stream."
+                val msg = error.localizedMessage ?: ""
+                val isVideoCodecFailure = !useDvHevcFallback && (
+                    error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                        msg.contains("dolby-vision", ignoreCase = true) ||
+                        msg.contains("MediaCodecVideoRenderer", ignoreCase = true)
+                    )
+                if (isVideoCodecFailure) {
+                    fallbackSeekMs = exoPlayer.currentPosition.coerceAtLeast(playback.resumePositionMs)
+                    playerError = null
+                    isBuffering = true
+                    useDvHevcFallback = true
+                    return
+                }
+                playerError = msg.ifBlank { strings.playbackErrorFallback }
                 showHud = true
             }
         }
@@ -295,7 +367,6 @@ fun PlayerScreen(
         }
     }
 
-    // Periodic progress tracker & persistence every 5s
     LaunchedEffect(exoPlayer) {
         var ticks = 0
         while (true) {
@@ -312,15 +383,13 @@ fun PlayerScreen(
         }
     }
 
-    // Auto-hide HUD after 4.5s while playing
-    LaunchedEffect(showHud, isPlaying, showAudioDialog, showSubDialog, interactionTick) {
-        if (showHud && isPlaying && !showAudioDialog && !showSubDialog && playerError == null) {
+    LaunchedEffect(showHud, isPlaying, showAudioDialog, showSubDialog, showCastDialog, interactionTick) {
+        if (showHud && isPlaying && !showAudioDialog && !showSubDialog && !showCastDialog && playerError == null) {
             delay(4500L)
             showHud = false
         }
     }
 
-    // Focus Play/Pause whenever HUD opens for D-pad ergonomics
     LaunchedEffect(showHud) {
         if (showHud) {
             delay(60L)
@@ -332,6 +401,7 @@ fun PlayerScreen(
 
     BackHandler {
         when {
+            showCastDialog -> showCastDialog = false
             showAudioDialog -> showAudioDialog = false
             showSubDialog -> showSubDialog = false
             else -> onBack()
@@ -376,7 +446,7 @@ fun PlayerScreen(
             }
             .onPreviewKeyEvent { keyEvent ->
                 if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                if (showAudioDialog || showSubDialog) return@onPreviewKeyEvent false
+                if (showAudioDialog || showSubDialog || showCastDialog) return@onPreviewKeyEvent false
 
                 when (keyEvent.key) {
                     Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> {
@@ -394,7 +464,7 @@ fun PlayerScreen(
                     }
                     Key.DirectionLeft -> {
                         if (!showHud) {
-                            seekRelative(-10_000L)
+                            seekRelative(-seekStepMs)
                             true
                         } else {
                             interactionTick++
@@ -403,7 +473,7 @@ fun PlayerScreen(
                     }
                     Key.DirectionRight -> {
                         if (!showHud) {
-                            seekRelative(10_000L)
+                            seekRelative(seekStepMs)
                             true
                         } else {
                             interactionTick++
@@ -444,7 +514,7 @@ fun PlayerScreen(
 
         if (isBuffering && playerError == null) {
             CircularProgressIndicator(
-                color = AppColors.Accent,
+                color = palette.accent,
                 modifier = Modifier.align(Alignment.Center),
             )
         }
@@ -453,33 +523,56 @@ fun PlayerScreen(
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .background(Color(0xE6141B29), RoundedCornerShape(14.dp))
+                    .background(palette.surface.copy(alpha = 0.94f), RoundedCornerShape(14.dp))
                     .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = playerError ?: "Erro de reprodução",
-                    color = AppColors.Danger,
-                    fontSize = 15.sp,
+                    text = playerError ?: strings.playbackErrorFallback,
+                    color = palette.danger,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                FocusableCard(
-                    onClick = onBack,
-                    containerColor = AppColors.Accent,
-                    focusedColor = AppColors.FocusBorder,
-                ) {
-                    Text(
-                        text = "Voltar às fontes",
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FocusableCard(
+                        onClick = onBack,
+                        containerColor = palette.accent,
+                        focusedColor = palette.accent,
+                    ) {
+                        Text(
+                            text = strings.backToSources,
+                            color = palette.onAccent,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        )
+                    }
+                    FocusableCard(
+                        onClick = { showCastDialog = true },
+                        containerColor = palette.card,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Cast,
+                                contentDescription = strings.castToTv,
+                                tint = palette.textPrimary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = strings.castToTv,
+                                color = palette.textPrimary,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // Unified Compose HUD (touch + Android TV D-pad)
         AnimatedVisibility(
             visible = showHud && playerError == null,
             enter = fadeIn(),
@@ -497,14 +590,15 @@ fun PlayerScreen(
                                 colors = listOf(Color(0xCC000000), Color.Transparent),
                             )
                         )
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                        .displayCutoutPadding()
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     FocusableCard(
                         onClick = onBack,
                         cornerRadius = 999.dp,
-                        containerColor = Color(0xCC1E293B),
+                        containerColor = Color(0xCC1C1E22),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -513,11 +607,11 @@ fun PlayerScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Voltar",
+                                contentDescription = strings.back,
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp),
                             )
-                            Text("Voltar", color = Color.White, fontSize = 13.sp)
+                            Text(strings.back, color = Color.White, fontSize = 13.sp)
                         }
                     }
 
@@ -544,23 +638,41 @@ fun PlayerScreen(
                     FocusableCard(
                         onClick = {
                             bumpHud(true)
+                            showCastDialog = true
+                        },
+                        cornerRadius = 10.dp,
+                        containerColor = Color(0xCC1C1E22),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Cast,
+                            contentDescription = strings.castToTv,
+                            tint = Color.White,
+                            modifier = Modifier
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .size(19.dp),
+                        )
+                    }
+
+                    FocusableCard(
+                        onClick = {
+                            bumpHud(true)
                             showAudioDialog = true
                         },
                         cornerRadius = 10.dp,
-                        containerColor = Color(0xCC1E293B),
+                        containerColor = Color(0xCC1C1E22),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Audiotrack,
-                                contentDescription = "Áudio",
+                                contentDescription = strings.audio,
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp),
                             )
-                            Text("Áudio", color = Color.White, fontSize = 13.sp)
+                            Text(strings.audio, color = Color.White, fontSize = 13.sp)
                         }
                     }
 
@@ -570,20 +682,20 @@ fun PlayerScreen(
                             showSubDialog = true
                         },
                         cornerRadius = 10.dp,
-                        containerColor = Color(0xCC1E293B),
+                        containerColor = Color(0xCC1C1E22),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Subtitles,
-                                contentDescription = "Legendas",
+                                contentDescription = strings.subtitles,
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp),
                             )
-                            Text("Legendas", color = Color.White, fontSize = 13.sp)
+                            Text(strings.subtitles, color = Color.White, fontSize = 13.sp)
                         }
                     }
                 }
@@ -598,7 +710,8 @@ fun PlayerScreen(
                                 colors = listOf(Color.Transparent, Color(0xDD000000)),
                             )
                         )
-                        .padding(horizontal = 24.dp, vertical = 18.dp),
+                        .displayCutoutPadding()
+                        .padding(horizontal = 24.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     val displayedPos = if (isScrubbing) scrubMs else positionMs
@@ -619,8 +732,8 @@ fun PlayerScreen(
                         },
                         valueRange = 0f..maxSlider,
                         colors = SliderDefaults.colors(
-                            thumbColor = AppColors.FocusBorder,
-                            activeTrackColor = AppColors.Accent,
+                            thumbColor = palette.accent,
+                            activeTrackColor = palette.accent,
                             inactiveTrackColor = Color(0x55FFFFFF),
                         ),
                         modifier = Modifier.fillMaxWidth(),
@@ -643,29 +756,36 @@ fun PlayerScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             FocusableCard(
-                                onClick = { seekRelative(-10_000L) },
+                                onClick = { seekRelative(-seekStepMs) },
                                 cornerRadius = 999.dp,
-                                containerColor = Color(0xCC1E293B),
+                                containerColor = Color(0xCC1C1E22),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Replay10,
-                                    contentDescription = "Voltar 10 segundos",
-                                    tint = Color.White,
-                                    modifier = Modifier.padding(10.dp),
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.FastRewind,
+                                        contentDescription = "-${seekStepSec}s",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text("${seekStepSec}s", color = Color.White, fontSize = 12.sp)
+                                }
                             }
 
                             FocusableCard(
                                 onClick = { togglePlayPause() },
                                 cornerRadius = 999.dp,
-                                containerColor = AppColors.Accent,
-                                focusedColor = AppColors.FocusBorder,
+                                containerColor = palette.accent,
+                                focusedColor = palette.accent,
                                 modifier = Modifier.focusRequester(playPauseFocus),
                             ) {
                                 Icon(
                                     imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = if (isPlaying) "Pausar" else "Reproduzir",
-                                    tint = Color.White,
+                                    contentDescription = if (isPlaying) strings.pause else strings.play,
+                                    tint = palette.onAccent,
                                     modifier = Modifier
                                         .padding(12.dp)
                                         .size(28.dp),
@@ -673,16 +793,23 @@ fun PlayerScreen(
                             }
 
                             FocusableCard(
-                                onClick = { seekRelative(10_000L) },
+                                onClick = { seekRelative(seekStepMs) },
                                 cornerRadius = 999.dp,
-                                containerColor = Color(0xCC1E293B),
+                                containerColor = Color(0xCC1C1E22),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Forward10,
-                                    contentDescription = "Avançar 10 segundos",
-                                    tint = Color.White,
-                                    modifier = Modifier.padding(10.dp),
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text("${seekStepSec}s", color = Color.White, fontSize = 12.sp)
+                                    Icon(
+                                        imageVector = Icons.Default.FastForward,
+                                        contentDescription = "+${seekStepSec}s",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
                         }
 
@@ -694,9 +821,9 @@ fun PlayerScreen(
     }
 
     if (showAudioDialog) {
-        val choices = collectTracks(exoPlayer, C.TRACK_TYPE_AUDIO)
+        val choices = collectTracks(exoPlayer, C.TRACK_TYPE_AUDIO, appLanguage, strings)
         TrackSelectorDialog(
-            title = "Faixa de Áudio",
+            title = strings.audioTrackDialogTitle,
             choices = choices,
             allowDisable = false,
             disableSelected = false,
@@ -717,11 +844,11 @@ fun PlayerScreen(
     }
 
     if (showSubDialog) {
-        val choices = collectTracks(exoPlayer, C.TRACK_TYPE_TEXT)
+        val choices = collectTracks(exoPlayer, C.TRACK_TYPE_TEXT, appLanguage, strings)
         val textDisabled = exoPlayer.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) ||
             choices.none { it.selected }
         TrackSelectorDialog(
-            title = "Legendas",
+            title = strings.subtitlesDialogTitle,
             choices = choices,
             allowDisable = true,
             disableSelected = textDisabled,
@@ -747,6 +874,22 @@ fun PlayerScreen(
             onDismiss = { showSubDialog = false },
         )
     }
+
+    if (showCastDialog) {
+        CastDialog(
+            stream = playback.stream,
+            title = playback.title,
+            subtitle = playback.subtitle,
+            posterUrl = playback.poster,
+            subtitleUrl = playback.subtitles.firstOrNull()?.url,
+            positionMs = exoPlayer.currentPosition.coerceAtLeast(0L),
+            onCastStarted = { exoPlayer.pause() },
+            onDismiss = {
+                showCastDialog = false
+                bumpHud(true)
+            },
+        )
+    }
 }
 
 @Composable
@@ -759,17 +902,20 @@ private fun TrackSelectorDialog(
     onSelect: (TrackChoice) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val palette = LocalAppPalette.current
+    val strings = LocalStrings.current
+
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(AppColors.Surface, RoundedCornerShape(16.dp))
+                .background(palette.surface, RoundedCornerShape(16.dp))
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
                 text = title,
-                color = AppColors.TextPrimary,
+                color = palette.textPrimary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
             )
@@ -783,7 +929,7 @@ private fun TrackSelectorDialog(
                 if (allowDisable) {
                     item {
                         TrackChoiceRow(
-                            label = "Desativar legendas",
+                            label = strings.disableSubtitles,
                             selected = disableSelected,
                             onClick = onDisable,
                         )
@@ -793,8 +939,8 @@ private fun TrackSelectorDialog(
                 if (choices.isEmpty()) {
                     item {
                         Text(
-                            text = "Nenhuma faixa encontrada neste stream.",
-                            color = AppColors.TextMuted,
+                            text = strings.noTracksFound,
+                            color = palette.textMuted,
                             fontSize = 13.sp,
                             modifier = Modifier.padding(vertical = 8.dp),
                         )
@@ -817,11 +963,11 @@ private fun TrackSelectorDialog(
                 FocusableCard(
                     onClick = onDismiss,
                     cornerRadius = 8.dp,
-                    containerColor = AppColors.CardElevated,
+                    containerColor = palette.card,
                 ) {
                     Text(
-                        text = "Fechar",
-                        color = AppColors.FocusBorder,
+                        text = strings.close,
+                        color = palette.focusBorder,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                     )
@@ -837,10 +983,12 @@ private fun TrackChoiceRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val palette = LocalAppPalette.current
     FocusableCard(
         onClick = onClick,
         selected = selected,
         cornerRadius = 10.dp,
+        containerColor = palette.card,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -852,7 +1000,7 @@ private fun TrackChoiceRow(
         ) {
             Text(
                 text = label,
-                color = AppColors.TextPrimary,
+                color = palette.textPrimary,
                 fontSize = 14.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -861,8 +1009,8 @@ private fun TrackChoiceRow(
             if (selected) {
                 Icon(
                     imageVector = Icons.Default.Check,
-                    contentDescription = "Selecionado",
-                    tint = AppColors.Success,
+                    contentDescription = null,
+                    tint = palette.success,
                     modifier = Modifier.size(18.dp),
                 )
             }
