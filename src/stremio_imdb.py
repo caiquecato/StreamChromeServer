@@ -19,7 +19,7 @@ IMDB_SUGGEST_BASE = 'https://v3.sg.media-imdb.com/suggestion'
 USER_AGENT = 'StreamChromeServer/1.0'
 IMDB_ID_RE = re.compile(r'^tt\d{7,10}$')
 VIDEO_ID_RE = re.compile(r'^tt\d{7,10}(?::\d+:\d+)?$')
-MAX_ADDON_STREAMS = 512
+MAX_ADDON_STREAMS = 4096
 
 ADDON_STREAMS = OrderedDict()
 ADDON_STREAMS_LOCK = threading.RLock()

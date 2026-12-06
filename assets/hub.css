@@ -809,14 +809,18 @@ body:not([data-view='player']) .header-film-title {
 }
 
 .dl-list {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: 10px;
     max-height: 440px;
-    overflow: auto;
+    overflow-y: auto;
+    overflow-x: hidden;
 }
 .dl-job-card {
+    flex: 0 0 auto;
     display: grid;
     gap: 8px;
+    min-width: 0;
     padding: 12px 14px;
     border: 1px solid var(--border);
     border-radius: 8px;
@@ -827,6 +831,17 @@ body:not([data-view='player']) .header-film-title {
     align-items: flex-start;
     justify-content: space-between;
     gap: 12px;
+    min-width: 0;
+}
+.dl-job-info {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+}
+.dl-job-info .episode-row-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .dl-progress-bar {
     height: 6px;

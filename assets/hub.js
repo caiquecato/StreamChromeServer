@@ -561,6 +561,7 @@
         const status = el('p', {className: 'notice', role: 'status'});
         const submit = el('button', {type: 'button', className: 'btn btn-play', disabled: 'disabled', text: t('Download selected')});
         const countReady = () => rows.filter(r => r.selected && r.choice && !r.queued).length;
+        const fetchEpisodeStreams = async id => (await callApi(`/api/stremio/streams?kind=series&id=${encodeURIComponent(id)}`)).streams || [];
         const update = row => {
             row.check.checked = row.selected;
             row.check.disabled = busy || row.queued;
@@ -574,6 +575,7 @@
             }
             row.select.value = row.choice;
             row.select.disabled = busy || row.loading || row.queued || !row.selected || !row.streams.length;
+            row.reloadBtn.disabled = busy || row.loading || row.queued;
             row.message.textContent = row.queued ? t('Queued') : t(row.queueError || row.error || '') || (!row.loading && !row.streams.length ? t('No playable HTTP/Debrid streams returned for this title.') : '');
             submit.textContent = `${t('Download selected')} (${countReady()})`;
             submit.disabled = busy || countReady() === 0;
@@ -581,11 +583,23 @@
         for (const row of rows) {
             row.check = el('input', {type: 'checkbox', 'aria-label': `E${row.ep.episode}`});
             row.select = el('select', {'aria-label': `${t('Choose source')} · E${row.ep.episode}`});
+            row.reloadBtn = el('button', {
+                type: 'button',
+                className: 'btn btn-vlc season-source-reload',
+                text: t('Reload sources'),
+            });
             row.message = el('p', {className: 'notice', role: 'status'});
             row.check.addEventListener('change', () => { row.selected = row.check.checked; update(row); });
             row.select.addEventListener('change', () => { row.choice = row.select.value; update(row); });
+            row.reloadBtn.addEventListener('click', () => {
+                if (busy || row.loading || row.queued) return;
+                root.SeasonQueue.reloadRow(row, fetchEpisodeStreams, update, () => active);
+            });
             row.node = el('div', {className: 'season-source-row'}, [
-                el('label', {className: 'check-label'}, [row.check, el('span', {text: `E${String(row.ep.episode).padStart(2, '0')} · ${row.ep.title}`})]),
+                el('div', {className: 'season-source-head'}, [
+                    el('label', {className: 'check-label'}, [row.check, el('span', {text: `E${String(row.ep.episode).padStart(2, '0')} · ${row.ep.title}`})]),
+                    row.reloadBtn,
+                ]),
                 row.select, row.message,
             ]);
             list.append(row.node);
@@ -596,8 +610,13 @@
             busy = true;
             rows.forEach(update);
             await root.SeasonQueue.queueSelected(rows, async (st, ep) => {
-                const fresh = await callApi(`/api/stremio/streams?kind=series&id=${encodeURIComponent(ep.id)}`);
-                const chosen = root.SeasonQueue.refreshedChoice(st, fresh.streams || []);
+                let chosen = st;
+                try {
+                    const fresh = await fetchEpisodeStreams(ep.id);
+                    chosen = root.SeasonQueue.refreshedChoice(st, fresh);
+                } catch {
+                    chosen = st;
+                }
                 await callApi('/api/library/download', {
                     stream_token: chosen.stream_token, kind: 'series', title: meta.title, year: meta.year,
                     season: ep.season, episode: ep.episode, episode_title: ep.title,
@@ -615,7 +634,7 @@
             el('p', {className: 'notice', text: t('Select a source for each episode, then download the selected episodes.')}),
             list, submit, status,
         ], () => { active = false; });
-        await root.SeasonQueue.loadSources(rows, async id => (await callApi(`/api/stremio/streams?kind=series&id=${encodeURIComponent(id)}`)).streams || [], update, () => active);
+        await root.SeasonQueue.loadSources(rows, fetchEpisodeStreams, update, () => active);
     }
 
     async function openLocalDetailModal(item) {
@@ -783,6 +802,7 @@
             }) : null,
         ]);
 
+        const prevScrollTop = body.querySelector('.dl-list')?.scrollTop || 0;
         const list = el('div', { className: 'dl-list' }, downloadJobs.map(job => {
             const pct = job.state === 'complete' ? 100 : (job.total > 0 ? Math.min(99, Math.round((job.downloaded / job.total) * 100)) : 0);
             const stateLabel = job.state === 'queued' ? t('Queued')
@@ -833,11 +853,12 @@
                 }));
             }
 
+            const jobHeading = `${job.title}${job.subtitle ? ` · ${job.subtitle}` : ''}`;
             return el('div', { className: 'dl-job-card' }, [
                 el('div', { className: 'dl-job-top' }, [
-                    el('div', {}, [
-                        el('div', { className: 'episode-row-title', text: `${job.title}${job.subtitle ? ` · ${job.subtitle}` : ''}` }),
-                        el('div', { className: 'stream-filename', text: job.rel_path }),
+                    el('div', { className: 'dl-job-info' }, [
+                        el('div', { className: 'episode-row-title', text: jobHeading, title: jobHeading }),
+                        el('div', { className: 'stream-filename', text: job.rel_path, title: job.rel_path }),
                     ]),
                     jobActions.length ? el('div', { className: 'dl-job-actions' }, jobActions) : el('span', { className: 'stream-tag', text: stateLabel }),
                 ]),
@@ -852,6 +873,7 @@
         }));
 
         body.replaceChildren(headerBar, list);
+        list.scrollTop = prevScrollTop;
     }
 
     async function openDownloadsModal() {

@@ -1,5 +1,5 @@
 #ifndef ReleaseVersion
-#define ReleaseVersion "1.1.10"
+#define ReleaseVersion "1.1.11"
 #endif
 #ifndef OnlineMode
 #define OnlineMode 0

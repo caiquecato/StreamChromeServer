@@ -1,0 +1,9 @@
+.gradle/
+local.properties
+build/
+app/build/
+dist/
+.idea/
+*.iml
+!**/data/
+!**/data/**

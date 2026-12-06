@@ -154,7 +154,7 @@ async function seriesFlow() {
     }
     const thirdCheck = subbody.querySelectorAll('input')[2];
     thirdCheck.checked = false; await thirdCheck.emit('change');
-    const submit = subbody.querySelectorAll('button')[0];
+    const submit = subbody.querySelectorAll('button').find(button => button.textContent.startsWith('Download selected'));
     await submit.emit('click'); await settle();
     const downloads = () => h.calls.filter(call => call.url === '/api/library/download');
     assert.equal(downloads().length, 2, 'only episodes with a selected source should be submitted');

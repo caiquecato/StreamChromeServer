@@ -67,6 +67,7 @@
         ["Download season", "Baixar temporada", "Descargar temporada"],
         ["Download selected", "Baixar selecionados", "Descargar seleccionados"],
         ["Choose source", "Escolher fonte", "Elegir fuente"],
+        ["Reload sources", "Recarregar fontes", "Recargar fuentes"],
         ["Select a source for each episode, then download the selected episodes.", "Escolha a fonte de cada episódio e baixe os selecionados.", "Elige la fuente de cada episodio y descarga los seleccionados."],
         ["Movies by genre", "Filmes por gênero", "Películas por género"],
         ["Series by genre", "Séries por gênero", "Series por género"],
