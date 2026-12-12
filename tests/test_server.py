@@ -658,5 +658,66 @@ class ServerTests(unittest.TestCase):
         )
         self.assertEqual(neutral['languages'], [])
 
+    def test_library_downloader_fails_fast_on_initial_timeout_and_surfaces_error(self):
+        import urllib.error
+        import library_downloader
+        from stremio_imdb import register_addon_stream
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'StreamServer'
+            dl = library_downloader.LibraryDownloadService(root)
+            tok = register_addon_stream({
+                'url': 'https://cdn.example.invalid/dead-node.mkv',
+                'headers': {},
+                'ffmpeg_headers': '',
+                'filename': 'DeadNode.mkv',
+                'video_size': 16_000_000,
+                'video_id': 'tt99999992',
+                'kind': 'movie',
+                'imdb_id': 'tt99999992',
+            })
+            opens = []
+
+            def failing_open(req, timeout=10):
+                opens.append(req.get_full_url())
+                raise urllib.error.URLError(TimeoutError('timed out'))
+
+            with patch('library_downloader._open_media_stream', side_effect=failing_open):
+                job = dl.enqueue_from_token({'stream_token': tok, 'kind': 'movie', 'title': 'Dead Node', 'year': '2026'})
+                deadline = time.monotonic() + 8.0
+                snapshot = job
+                while time.monotonic() < deadline:
+                    jobs = dl.list_jobs()
+                    snapshot = jobs[0]
+                    if snapshot['state'] in ('failed', 'complete', 'cancelled'):
+                        break
+                    time.sleep(0.05)
+
+            self.assertEqual(snapshot['state'], 'failed')
+            self.assertEqual(len(opens), library_downloader.MAX_INITIAL_CONNECT_RETRIES)
+            self.assertEqual(snapshot['error'], 'Source server timed out. Try another source.')
+            dl.shutdown()
+
+    def test_probe_media_surfaces_source_timeout_and_http_error(self):
+        import subprocess
+
+        fake_timeout = subprocess.CompletedProcess(['ffprobe'], 1, stdout='', stderr='[tls @ 0x1] Connection timed out')
+        with patch('server_pro.run_managed', return_value=fake_timeout):
+            with self.assertRaises(ValueError) as ctx1:
+                server.probe_media('https://cdn.example.invalid/timeout-probe.mkv')
+        self.assertEqual(str(ctx1.exception), 'The source server timed out or is offline. Try another source.')
+
+        fake_503 = subprocess.CompletedProcess(['ffprobe'], 1, stdout='', stderr='Server returned 5XX or HTTP error 503 Service Unavailable')
+        with patch('server_pro.run_managed', return_value=fake_503):
+            with self.assertRaises(ValueError) as ctx2:
+                server.probe_media('https://cdn.example.invalid/http503-probe.mkv')
+        self.assertEqual(str(ctx2.exception), 'The source server timed out or is offline. Try another source.')
+
+        fake_403 = subprocess.CompletedProcess(['ffprobe'], 1, stdout='', stderr='HTTP error 403 Forbidden')
+        with patch('server_pro.run_managed', return_value=fake_403):
+            with self.assertRaises(ValueError) as ctx3:
+                server.probe_media('https://cdn.example.invalid/http403-probe.mkv')
+        self.assertEqual(str(ctx3.exception), 'The source server returned HTTP 403. Try another source.')
+
 if __name__ == '__main__':
     unittest.main()

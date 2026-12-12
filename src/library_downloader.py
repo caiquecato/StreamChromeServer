@@ -27,7 +27,22 @@ PARALLEL_MIN_BYTES = 8 * 1024 * 1024
 PARALLEL_WORKERS = 6
 PARALLEL_MAX_BUFFER_BLOCKS = 24
 MAX_STALL_RETRIES = 15
+MAX_INITIAL_CONNECT_RETRIES = 3
 DOWNLOAD_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
+
+def _format_network_error(err):
+    """Map socket/urllib errors to a clean user-facing message without leaking URLs."""
+    reason = getattr(err, 'reason', None)
+    text = f'{err} {reason or ""}'.strip()
+    low = text.lower()
+    if 'timed out' in low or isinstance(err, TimeoutError) or isinstance(reason, TimeoutError):
+        return 'Source server timed out. Try another source.'
+    if any(tok in low for tok in ('refused', 'getaddrinfo', 'unreachable', 'name resolution', 'nodename nor servname')):
+        return 'Source server is unreachable. Try another source.'
+    if 'http://' in low or 'https://' in low:
+        return 'Connection interrupted.'
+    return str(err)[:160] or 'Connection interrupted.'
 
 
 def _safe_win_name(text, fallback='Video', max_len=110):
@@ -198,21 +213,21 @@ class LibraryDownloadService:
 
     def _probe_range_support(self, job, cancel_ev):
         if job['total'] > 0 and job['total'] < PARALLEL_MIN_BYTES:
-            return False, job['total']
+            return False, job['total'], ''
         req = urllib.request.Request(
             job['url'],
             headers={'User-Agent': DOWNLOAD_USER_AGENT, **job['headers'], 'Range': 'bytes=0-0'},
         )
         try:
-            with _open_media_stream(req, timeout=12) as resp:
+            with _open_media_stream(req, timeout=10) as resp:
                 status = getattr(resp, 'status', 200)
                 final_url = resp.geturl() if hasattr(resp, 'geturl') else job['url']
                 if final_url:
                     job['resolved_url'] = final_url
                 total = _parse_total_from_headers(resp.headers, status, 0) or job['total']
-                return (status == 206 and total >= PARALLEL_MIN_BYTES), total
-        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ssl.SSLError, OSError):
-            return False, job['total']
+                return (status == 206 and total >= PARALLEL_MIN_BYTES), total, ''
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ssl.SSLError, OSError) as err:
+            return False, job['total'], _format_network_error(err)
 
     def _run_parallel_range_job(self, job, part, resume_from, total, cancel_ev):
         remaining = total - resume_from
@@ -466,7 +481,7 @@ class LibraryDownloadService:
                     self.on_complete(dict(job))
                 return
 
-            range_ok, probed_total = self._probe_range_support(job, cancel_ev)
+            range_ok, probed_total, probe_err = self._probe_range_support(job, cancel_ev)
             if range_ok and probed_total >= PARALLEL_MIN_BYTES and not cancel_ev.is_set():
                 if self._run_parallel_range_job(job, part, resume_initial, probed_total, cancel_ev):
                     if cancel_ev.is_set():
@@ -486,8 +501,11 @@ class LibraryDownloadService:
                         self.on_complete(dict(job))
                     return
 
-            stalls = 0
-            last_error = ''
+            stalls = 1 if (resume_initial == 0 and probe_err) else 0
+            last_error = probe_err if stalls else ''
+            if stalls > 0:
+                with self._lock:
+                    job['error'] = f'Retrying ({stalls}/{MAX_INITIAL_CONNECT_RETRIES}): {last_error}'
             while not cancel_ev.is_set():
                 resume_from = part.stat().st_size if part.is_file() else 0
                 if job['total'] > 0 and resume_from >= job['total']:
@@ -499,8 +517,9 @@ class LibraryDownloadService:
                 req = urllib.request.Request(job['url'], headers=req_headers)
 
                 progressed_bytes = 0
+                connect_timeout = 10 if resume_from == 0 else 15
                 try:
-                    with _open_media_stream(req, timeout=15) as resp:
+                    with _open_media_stream(req, timeout=connect_timeout) as resp:
                         # Interrupt the socket, not BufferedReader.close(), which waits on its read lock.
                         active_socket = getattr(getattr(getattr(resp, 'fp', None), 'raw', None), '_sock', None)
                         with self._lock:
@@ -571,6 +590,8 @@ class LibraryDownloadService:
                                         job['total'] = total
                                     job['speed'] = speed
                                     job['eta'] = eta
+                                    if job['error']:
+                                        job['error'] = ''
                         finally:
                             while True:
                                 try:
@@ -598,7 +619,7 @@ class LibraryDownloadService:
                 except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ssl.SSLError, OSError) as err:
                     if cancel_ev.is_set():
                         break
-                    last_error = str(err)[:160] or 'Connection interrupted.'
+                    last_error = _format_network_error(err)
                 finally:
                     with self._lock:
                         job.pop('active_socket', None)
@@ -607,10 +628,15 @@ class LibraryDownloadService:
                     stalls = 0
                 else:
                     stalls += 1
-                if stalls >= MAX_STALL_RETRIES:
+                max_retries = MAX_INITIAL_CONNECT_RETRIES if (resume_from == 0 and progressed_bytes == 0) else MAX_STALL_RETRIES
+                if stalls >= max_retries:
                     raise ValueError(last_error or 'Download stalled after repeated retries.')
                 with self._lock:
-                    job.update(speed=0, eta=None)
+                    job.update(
+                        speed=0,
+                        eta=None,
+                        error=f'Retrying ({stalls}/{max_retries}): {last_error}' if last_error else '',
+                    )
                 if cancel_ev.wait(min(5.0, 0.5 + stalls * 0.5)):
                     break
 

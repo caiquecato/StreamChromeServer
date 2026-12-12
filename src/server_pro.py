@@ -79,7 +79,7 @@ for _d in (DATA_DIR, SERVER_ROOT / 'Movies', SERVER_ROOT / 'Series'):
         pass
 SETTINGS_DAT = DATA_DIR / 'server_settings.dat'
 SUBTITLE_SETTINGS_DAT = DATA_DIR / 'subtitle_settings.dat'
-APP_VERSION = '1.1.16'
+APP_VERSION = '1.1.17'
 STREAM_PROCS_LOCK = threading.Lock()
 ACTIVE_STREAM_PROCS = {}
 INTEGRATION = WindowsIntegration(APP_DIRECTORY, DATA_DIR, APP_DIRECTORY / 'app.ico')
@@ -251,6 +251,12 @@ def probe_media(source, headers=''):
     except subprocess.TimeoutExpired:
         raise ValueError('The video took too long to respond. Check the file or connection and try again.') from None
     if result.returncode:
+        stderr_low = (result.stderr or '').lower()
+        if any(tok in stderr_low for tok in ('timed out', 'connection refused', 'failed to resolve', 'network is unreachable', 'server returned 5')):
+            raise ValueError('The source server timed out or is offline. Try another source.')
+        http_match = re.search(r'http error (\d{3})', stderr_low)
+        if http_match:
+            raise ValueError(f'The source server returned HTTP {http_match.group(1)}. Try another source.')
         raise ValueError('Could not read the video. Check that the file or link is valid.')
     data = json.loads(result.stdout)
     tracks = []
