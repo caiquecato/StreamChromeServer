@@ -308,6 +308,7 @@
         ['Source server is unreachable. Try another source.', 'Servidor da fonte inacessível. Tente outra fonte.', 'No se puede conectar al servidor de la fuente. Prueba otra fuente.'],
         ['The source server timed out or is offline. Try another source.', 'O servidor desta fonte está lento ou fora do ar. Tente outra fonte.', 'El servidor de esta fuente no responde o está fuera de línea. Prueba otra fuente.'],
         ['The source server returned HTTP {code}. Try another source.', 'O servidor desta fonte retornou HTTP {code}. Tente outra fonte.', 'El servidor de esta fuente devolvió HTTP {code}. Prueba otra fuente.'],
+        ['Open folder', 'Abrir pasta', 'Abrir carpeta'],
         ['The file does not contain a video track.', 'O arquivo nao contem uma faixa de video.', 'El archivo no contiene una pista de vídeo.'],
         ['Invalid audio track.', 'Faixa de audio invalida.', 'Pista de audio inválida.'],
         ['Could not locate the video position. Try again.', 'Nao foi possivel localizar o ponto do video. Tente novamente.', 'No se pudo localizar la posición del vídeo. Inténtalo de nuevo.'],

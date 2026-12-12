@@ -79,7 +79,7 @@ for _d in (DATA_DIR, SERVER_ROOT / 'Movies', SERVER_ROOT / 'Series'):
         pass
 SETTINGS_DAT = DATA_DIR / 'server_settings.dat'
 SUBTITLE_SETTINGS_DAT = DATA_DIR / 'subtitle_settings.dat'
-APP_VERSION = '1.1.17'
+APP_VERSION = '1.1.18'
 STREAM_PROCS_LOCK = threading.Lock()
 ACTIVE_STREAM_PROCS = {}
 INTEGRATION = WindowsIntegration(APP_DIRECTORY, DATA_DIR, APP_DIRECTORY / 'app.ico')
@@ -458,6 +458,34 @@ def open_media_folder(folder_key):
     return {'folder': str(target)}
 
 
+def open_catalog_item_folder(item_id='', series_key=''):
+    root = SERVER_ROOT.resolve()
+    target = None
+    select_file = False
+    if str(item_id or '').strip():
+        rec = CATALOG.get_item_record(str(item_id).strip())
+        target = Path(rec['full_path']).resolve()
+        select_file = target.is_file()
+    elif str(series_key or '').strip():
+        detail = CATALOG.get_series_detail(str(series_key).strip())
+        first_ep = next((ep for s in detail.get('seasons', []) for ep in s.get('episodes', []) if ep.get('id')), None)
+        if not first_ep:
+            raise ValueError('Series folder not found.')
+        rec = CATALOG.get_item_record(first_ep['id'])
+        ep_path = Path(rec['full_path']).resolve()
+        target = ep_path.parent.parent if ep_path.parent.name.lower().startswith('season ') else ep_path.parent
+    else:
+        raise ValueError('Item not found.')
+    if not target.is_relative_to(root) or not target.exists():
+        raise ValueError('Media folder not found.')
+    if os.name == 'nt':
+        if select_file:
+            subprocess.Popen(['explorer.exe', f'/select,{target}'], stdin=subprocess.DEVNULL)
+        else:
+            os.startfile(str(target))
+    return {'folder': str(target.parent if select_file else target)}
+
+
 def trigger_firewall_rule():
     if os.name != 'nt':
         return {'status': 'unsupported'}
@@ -704,7 +732,7 @@ class StreamProHandler(BaseHTTPRequestHandler):
             host_only_routes = {
                 '/api/local/open', '/api/download/folder', '/api/vlc', '/api/shutdown',
                 '/api/settings', '/api/stremio/addons', '/api/app-settings', '/api/updates/check', '/api/updates/apply',
-                '/api/system/open-folder', '/api/system/autostart', '/api/system/firewall',
+                '/api/system/open-folder', '/api/catalog/open-folder', '/api/system/autostart', '/api/system/firewall',
                 '/api/remote/pin', '/api/remote/toggle', '/api/jellyfin/password',
             }
             if path in host_only_routes and not self.is_host_client():
@@ -736,6 +764,8 @@ class StreamProHandler(BaseHTTPRequestHandler):
                 self.send_json({'ok': JELLYFIN.refresh_library()})
             elif path == '/api/system/open-folder':
                 self.send_json(open_media_folder(data.get('folder', 'movies')))
+            elif path == '/api/catalog/open-folder':
+                self.send_json(open_catalog_item_folder(data.get('id', ''), data.get('series_key', '')))
             elif path == '/api/system/firewall':
                 self.send_json(trigger_firewall_rule())
             elif path == '/api/catalog/scan':

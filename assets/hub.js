@@ -249,6 +249,10 @@
                         type: 'button', className: 'btn btn-vlc', text: t('Details'),
                         onClick: () => openLocalDetailModal(f),
                     }),
+                    el('button', {
+                        type: 'button', className: 'btn btn-vlc', text: t('Open folder'),
+                        onClick: () => openLocalItemFolder(f.series_key ? { series_key: f.series_key } : { id: f.id }),
+                    }),
                 ]),
             ]);
             const media = el('div', { className: 'hub-featured-media' });
@@ -637,6 +641,14 @@
         await root.SeasonQueue.loadSources(rows, fetchEpisodeStreams, update, () => active);
     }
 
+    async function openLocalItemFolder(payload) {
+        try {
+            await callApi('/api/catalog/open-folder', payload);
+        } catch (err) {
+            if ($('playerStatus')) root.AppUI?.text($('playerStatus'), err.message);
+        }
+    }
+
     async function openLocalDetailModal(item) {
         openModal(item.title || t('Details'), [el('p', { className: 'notice', text: t('Loading details…') })], 'details');
         try {
@@ -661,7 +673,13 @@
                 ? el('button', { type: 'button', className: 'btn btn-play', text: t('Episodes'), onClick: () => openSeriesModal(d.series_key) })
                 : el('button', { type: 'button', className: 'btn btn-play', text: t('Watch now'), onClick: () => { closeModal(); playCatalogItem(d.id, item.position || 0); } });
 
-            const actions = [primaryBtn];
+            const actions = [
+                primaryBtn,
+                el('button', {
+                    type: 'button', className: 'btn btn-vlc', text: t('Open folder'),
+                    onClick: () => openLocalItemFolder(isSeries ? { series_key: d.series_key } : { id: d.id }),
+                }),
+            ];
             if (d.imdb_id) {
                 actions.push(el('button', {
                     type: 'button', className: 'btn btn-vlc', text: t('View in Discover'),
@@ -851,6 +869,10 @@
                     type: 'button', className: 'btn btn-play', text: t('Watch downloaded'),
                     onClick: () => { closeModal(); playCatalogItem(job.catalog_item_id, 0); },
                 }));
+                jobActions.push(el('button', {
+                    type: 'button', className: 'btn btn-vlc', text: t('Open folder'),
+                    onClick: () => openLocalItemFolder({ id: job.catalog_item_id }),
+                }));
             }
 
             const jobHeading = `${job.title}${job.subtitle ? ` · ${job.subtitle}` : ''}`;
@@ -979,6 +1001,7 @@
                     detail.overview ? el('p', { className: 'notice', text: detail.overview }) : null,
                     el('div', { className: 'detail-actions' }, [
                         el('button', { type: 'button', className: 'btn btn-vlc', text: t('Details'), onClick: () => openLocalDetailModal({ series_key: detail.series_key, kind: 'series', title: detail.title }) }),
+                        el('button', { type: 'button', className: 'btn btn-vlc', text: t('Open folder'), onClick: () => openLocalItemFolder({ series_key: detail.series_key }) }),
                         detail.imdb_id ? el('button', { type: 'button', className: 'btn btn-vlc', text: t('View in Discover'), onClick: () => openImdbModal('series', detail.imdb_id) }) : null,
                     ]),
                 ]),

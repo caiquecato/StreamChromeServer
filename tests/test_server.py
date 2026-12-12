@@ -719,5 +719,27 @@ class ServerTests(unittest.TestCase):
                 server.probe_media('https://cdn.example.invalid/http403-probe.mkv')
         self.assertEqual(str(ctx3.exception), 'The source server returned HTTP 403. Try another source.')
 
+    def test_open_catalog_item_folder_selects_movie_and_rejects_escape(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'Lib'
+            movie = root / 'Movies' / 'Matrix (1999)' / 'Matrix.1999.mkv'
+            movie.parent.mkdir(parents=True)
+            movie.write_bytes(b'0000')
+            outside = Path(tmp) / 'outside.mkv'
+            outside.write_bytes(b'1111')
+
+            with patch.object(server, 'SERVER_ROOT', root), \
+                 patch.object(server.CATALOG, 'get_item_record', return_value={'full_path': str(movie)}), \
+                 patch('server_pro.subprocess.Popen') as mock_popen:
+                res = server.open_catalog_item_folder(item_id='m1')
+            self.assertEqual(res['folder'], str(movie.parent.resolve()))
+            if server.os.name == 'nt':
+                mock_popen.assert_called_once_with(['explorer.exe', f'/select,{movie.resolve()}'], stdin=server.subprocess.DEVNULL)
+
+            with patch.object(server, 'SERVER_ROOT', root), \
+                 patch.object(server.CATALOG, 'get_item_record', return_value={'full_path': str(outside)}):
+                with self.assertRaises(ValueError):
+                    server.open_catalog_item_folder(item_id='escape')
+
 if __name__ == '__main__':
     unittest.main()
