@@ -179,14 +179,31 @@ html[data-layout='glass'] .playback-information{bottom:78px}
 @supports(backdrop-filter:none){
  html[data-layout='glass'] .brand,html[data-layout='glass'] .header-film-title,html[data-layout='glass'] .header-actions,html[data-layout='glass'] .sidebar,html[data-layout='glass'] .controls-overlay{backdrop-filter:none}
 }
-/* Fullscreen uses the full image surface in every layout. */
-html[data-layout] .player-wrapper:fullscreen{display:block!important;width:100vw!important;height:100dvh!important;min-height:0!important;padding:0!important}
-html[data-layout] .player-wrapper:fullscreen video{height:100%;width:100%}
-html[data-layout] .player-wrapper:fullscreen .controls-overlay{position:absolute;inset:auto 0 0!important;height:auto;display:flex!important;border:0;border-radius:0;padding:18px 24px;background:rgb(14 15 17 / .88);color:#fff}
+/* Fullscreen uses the full image surface in every layout while keeping controls and Audio/Subtitles panel usable. */
+html[data-layout] .workspace:fullscreen{display:block!important;width:100vw!important;height:100dvh!important;max-width:none!important;max-height:none!important;padding:0!important;margin:0!important;background:#000!important}
+html[data-layout] .workspace:fullscreen .studio-rail,
+html[data-layout] .workspace:fullscreen .session-shelf,
+html[data-layout] .workspace:fullscreen .media-title-bar,
+html[data-layout] .workspace:fullscreen .playback-information{display:none!important}
+html[data-layout] .workspace:fullscreen .watch-column{display:block!important;width:100vw!important;height:100dvh!important;max-width:none!important;padding:0!important;margin:0!important}
+html[data-layout] .workspace:fullscreen .player-wrapper,
+html[data-layout] .player-wrapper:fullscreen{display:block!important;width:100vw!important;height:100dvh!important;max-width:none!important;max-height:none!important;min-height:0!important;padding:0!important;margin:0!important;border-radius:0!important}
+html[data-layout] .workspace:fullscreen .player-wrapper video,
+html[data-layout] .player-wrapper:fullscreen video{height:100%;width:100%;object-fit:contain}
+html[data-layout] .workspace:fullscreen .controls-overlay,
+html[data-layout] .player-wrapper:fullscreen .controls-overlay{position:absolute!important;inset:auto 0 0!important;z-index:20!important;height:auto!important;display:flex!important;flex-direction:column!important;border:0!important;border-radius:0!important;padding:18px 24px!important;background:rgb(14 15 17 / .88)!important;color:#fff!important}
+html[data-layout] .workspace:fullscreen .controls-overlay.hidden,
+html[data-layout] .player-wrapper:fullscreen .controls-overlay.hidden{opacity:0!important;pointer-events:none!important}
+html[data-layout] .workspace:fullscreen .controls-row,
 html[data-layout] .player-wrapper:fullscreen .controls-row{display:flex}
+html[data-layout] .workspace:fullscreen .seek-bar-container,
 html[data-layout] .player-wrapper:fullscreen .seek-bar-container{width:100%;margin:0}
+html[data-layout] .workspace:fullscreen .controls-left .vol-group,
 html[data-layout] .player-wrapper:fullscreen .controls-left .vol-group{display:flex}
+html[data-layout] .workspace:fullscreen .subtitle-layer,
 html[data-layout] .player-wrapper:fullscreen .subtitle-layer{bottom:10%}
+html[data-layout] .workspace:fullscreen .sidebar{position:fixed!important;z-index:30!important;top:auto!important;left:auto!important;right:18px!important;bottom:92px!important;width:min(360px,calc(100vw - 36px))!important;max-height:calc(100dvh - 120px)!important;overflow:auto!important;border:1px solid var(--border)!important;border-radius:12px!important;background:var(--bg-surface)!important;box-shadow:var(--panel-shadow)!important}
+html[data-layout] body[data-panel-open='false'] .workspace:fullscreen .sidebar{display:none!important}
 @media(max-width:1050px){
  html[data-layout] .header-film-title{max-width:25vw}
  html[data-layout='studio'] .workspace{grid-template-columns:64px minmax(0,1fr) 310px}

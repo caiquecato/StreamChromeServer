@@ -912,8 +912,9 @@
     }
 
     function toggleFullscreen() {
+        const fsTarget = document.querySelector?.('.workspace') || playerWrapper;
         if (!document.fullscreenElement) {
-            playerWrapper.requestFullscreen().catch(err => alert(err.message));
+            fsTarget.requestFullscreen().catch(err => alert(err.message));
         } else {
             document.exitFullscreen();
         }
@@ -937,9 +938,9 @@
         controlsOverlay.classList.remove('hidden');
         playerWrapper.dataset.cursorHidden = 'false';
         clearTimeout(overlayTimer);
-        if (!video.paused) {
+        if (!video.paused && document.body.dataset.panelOpen !== 'true') {
             overlayTimer = setTimeout(() => {
-                if (!video.paused && !video.ended) {
+                if (!video.paused && !video.ended && document.body.dataset.panelOpen !== 'true') {
                     controlsOverlay.classList.add('hidden');
                     playerWrapper.dataset.cursorHidden = 'true';
                 }
@@ -947,10 +948,12 @@
         }
     }
 
-    playerWrapper.addEventListener('mousemove', resetOverlayTimer);
-    playerWrapper.addEventListener('pointerdown', resetOverlayTimer);
+    const overlayTarget = document.querySelector?.('.workspace') || playerWrapper;
+    overlayTarget.addEventListener('mousemove', resetOverlayTimer);
+    overlayTarget.addEventListener('pointerdown', resetOverlayTimer);
+    document.addEventListener?.('fullscreenchange', resetOverlayTimer);
     playerWrapper.addEventListener('mouseleave', () => {
-        if (!video.paused) controlsOverlay.classList.add('hidden');
+        if (!video.paused && document.body.dataset.panelOpen !== 'true') controlsOverlay.classList.add('hidden');
     });
 
     // Atalhos do teclado
