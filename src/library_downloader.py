@@ -22,13 +22,23 @@ _SEASON_EP_RE = re.compile(r'(?:S\d{1,2}E\d{1,3}|\b\d{1,2}x\d{1,3}\b)', re.I)
 CHUNK_BYTES = 256 * 1024
 DISK_BUFFER_BYTES = 4 * 1024 * 1024
 QUEUE_CHUNKS = 48
-PARALLEL_BLOCK_BYTES = 8 * 1024 * 1024
+PARALLEL_BLOCK_BYTES = 16 * 1024 * 1024
 PARALLEL_MIN_BYTES = 8 * 1024 * 1024
-PARALLEL_WORKERS = 6
-PARALLEL_MAX_BUFFER_BLOCKS = 24
+PARALLEL_WORKERS = 3
+PARALLEL_MAX_BUFFER_BLOCKS = 12
 MAX_STALL_RETRIES = 15
 MAX_INITIAL_CONNECT_RETRIES = 3
 DOWNLOAD_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
+
+def _retry_after_seconds(headers, default_delay):
+    raw = str((headers.get('Retry-After') if headers else '') or '').strip()
+    if raw:
+        try:
+            return max(2.0, min(60.0, float(raw)))
+        except ValueError:
+            pass
+    return max(2.0, min(60.0, float(default_delay)))
 
 
 def _format_network_error(err):
@@ -245,6 +255,7 @@ class LibraryDownloadService:
         next_write_idx = 0
         ready_blocks = {}
         worker_errors = []
+        rate_limit_until = [0.0]
         downloaded_live = resume_from
         win_start = time.monotonic()
         win_bytes = 0
@@ -335,6 +346,9 @@ class LibraryDownloadService:
             for attempt in range(8):
                 if cancel_ev.is_set():
                     return None
+                wait_rl = rate_limit_until[0] - time.monotonic()
+                if wait_rl > 0 and cancel_ev.wait(wait_rl):
+                    return None
                 buf = bytearray()
                 sock = None
                 req_headers = {'User-Agent': DOWNLOAD_USER_AGENT, **job['headers'], 'Range': f'bytes={start}-{end}'}
@@ -371,6 +385,12 @@ class LibraryDownloadService:
                     _close_conn(wconn)
                     if err.code in (401, 403, 404, 410) and job.get('resolved_url') and job['resolved_url'] != job['url']:
                         job['resolved_url'] = ''
+                        continue
+                    if err.code == 429 and attempt < 7:
+                        delay = _retry_after_seconds(err.headers, min(30.0, 3.0 * (attempt + 1)))
+                        rate_limit_until[0] = max(rate_limit_until[0], time.monotonic() + delay)
+                        if cancel_ev.wait(delay):
+                            return None
                         continue
                     if err.code not in (429, 500, 502, 503, 504) or attempt == 7:
                         raise
@@ -612,8 +632,12 @@ class LibraryDownloadService:
                             break
                         last_error = f'Connection closed at {downloaded}/{total} bytes.'
                 except urllib.error.HTTPError as err:
-                    if err.code in (416, 500, 502, 503, 504) and not cancel_ev.is_set():
+                    if err.code in (416, 429, 500, 502, 503, 504) and not cancel_ev.is_set():
                         last_error = f'HTTP {err.code}'
+                        if err.code == 429:
+                            delay = _retry_after_seconds(err.headers, min(30.0, 3.0 * (stalls + 1)))
+                            if cancel_ev.wait(delay):
+                                break
                     else:
                         raise
                 except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ssl.SSLError, OSError) as err:

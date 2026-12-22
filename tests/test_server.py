@@ -734,7 +734,7 @@ class ServerTests(unittest.TestCase):
                 res = server.open_catalog_item_folder(item_id='m1')
             self.assertEqual(res['folder'], str(movie.parent.resolve()))
             if server.os.name == 'nt':
-                mock_popen.assert_called_once_with(['explorer.exe', f'/select,{movie.resolve()}'], stdin=server.subprocess.DEVNULL)
+                mock_popen.assert_called_once_with(['explorer.exe', '/select,', str(movie.resolve())], stdin=server.subprocess.DEVNULL)
 
             with patch.object(server, 'SERVER_ROOT', root), \
                  patch.object(server.CATALOG, 'get_item_record', return_value={'full_path': str(outside)}):

@@ -79,7 +79,7 @@ for _d in (DATA_DIR, SERVER_ROOT / 'Movies', SERVER_ROOT / 'Series'):
         pass
 SETTINGS_DAT = DATA_DIR / 'server_settings.dat'
 SUBTITLE_SETTINGS_DAT = DATA_DIR / 'subtitle_settings.dat'
-APP_VERSION = '1.1.19'
+APP_VERSION = '1.1.20'
 STREAM_PROCS_LOCK = threading.Lock()
 ACTIVE_STREAM_PROCS = {}
 INTEGRATION = WindowsIntegration(APP_DIRECTORY, DATA_DIR, APP_DIRECTORY / 'app.ico')
@@ -480,7 +480,7 @@ def open_catalog_item_folder(item_id='', series_key=''):
         raise ValueError('Media folder not found.')
     if os.name == 'nt':
         if select_file:
-            subprocess.Popen(['explorer.exe', f'/select,{target}'], stdin=subprocess.DEVNULL)
+            subprocess.Popen(['explorer.exe', '/select,', str(target)], stdin=subprocess.DEVNULL)
         else:
             os.startfile(str(target))
     return {'folder': str(target.parent if select_file else target)}

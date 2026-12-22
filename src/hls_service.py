@@ -10,7 +10,7 @@ import time
 
 SESSION_ID_RE = re.compile(r'^[A-Za-z0-9_-]{8,32}$')
 SEGMENT_FILE_RE = re.compile(r'^(?:index\.m3u8|init\.mp4|seg_\d{5}\.m4s)$')
-SESSION_TTL_SECONDS = 1800
+SESSION_TTL_SECONDS = 120
 STARTUP_TIMEOUT_SECONDS = 12.0
 
 
@@ -88,6 +88,14 @@ class HlsSessionManager:
         self.root.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._sessions = {}
+        self._stop_event = threading.Event()
+        self._reaper = threading.Thread(target=self._reap_loop, daemon=True)
+        self._reaper.start()
+
+    def _reap_loop(self):
+        while not self._stop_event.wait(15.0):
+            with self._lock:
+                self._prune_expired_locked(time.monotonic())
 
     def _terminate_entry(self, entry):
         proc = entry.get('process')
@@ -213,6 +221,7 @@ class HlsSessionManager:
         return {'stopped': True}
 
     def shutdown(self):
+        self._stop_event.set()
         with self._lock:
             entries = list(self._sessions.values())
             self._sessions.clear()

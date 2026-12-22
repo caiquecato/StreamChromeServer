@@ -254,6 +254,11 @@
     }
     const $ = id => document.getElementById(id);
     let currentVideoCodec = '', activeHls = null, activeHlsSessionId = '';
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('pagehide', () => stopHlsStream(true));
+        window.addEventListener('beforeunload', () => stopHlsStream(true));
+    }
+
     function stopHlsStream(notifyServer = true) {
         if (activeHls) { try { activeHls.destroy(); } catch {} activeHls = null; }
         const sid = activeHlsSessionId;
@@ -1000,6 +1005,7 @@
     window.getMovieDuration = () => movieTotalDuration;
     window.closeMiniplayer = function () {
         playbackGeneration++;
+        stopHlsStream(true);
         video.pause();
         video.removeAttribute('src');
         video.load();
