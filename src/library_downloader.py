@@ -505,13 +505,14 @@ class LibraryDownloadService:
             if range_ok and probed_total >= PARALLEL_MIN_BYTES and not cancel_ev.is_set():
                 if self._run_parallel_range_job(job, part, resume_initial, probed_total, cancel_ev):
                     if cancel_ev.is_set():
+                        paused = bool(job.get('pause_requested'))
                         try:
-                            if not job.get('preserve_partial') and part.exists():
+                            if not paused and not job.get('preserve_partial') and part.exists():
                                 part.unlink()
                         except OSError:
                             pass
                         with self._lock:
-                            job.update(state='cancelled', speed=0, eta=None)
+                            job.update(state='paused' if paused else 'cancelled', speed=0, eta=None)
                         return
                     part.replace(target)
                     final_size = target.stat().st_size
