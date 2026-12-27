@@ -10,7 +10,7 @@ import time
 
 SESSION_ID_RE = re.compile(r'^[A-Za-z0-9_-]{8,32}$')
 SEGMENT_FILE_RE = re.compile(r'^(?:index\.m3u8|init\.mp4|seg_\d{5}\.m4s)$')
-SESSION_TTL_SECONDS = 120
+SESSION_TTL_SECONDS = 45
 STARTUP_TIMEOUT_SECONDS = 12.0
 
 

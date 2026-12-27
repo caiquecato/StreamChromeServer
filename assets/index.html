@@ -158,6 +158,7 @@
         <aside class="sidebar" aria-label="Media and subtitle controls" data-i18n-aria="Media and subtitle controls"><button class="panel-close" id="panelCloseButton" onclick="closeSidePanel()" aria-label="Close panel" title="Close panel" data-i18n-title="Close panel" data-i18n-aria="Close panel"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg></button>
             <div class="panel-tabs" role="tablist" aria-label="Player panels" data-i18n-aria="Player panels">
                 <button id="mediaTab" role="tab" aria-selected="true" aria-controls="mediaPanel" onclick="setSidePanel(&#x27;media&#x27;)" data-i18n="Media">Media</button>
+                <button id="audioTab" role="tab" aria-selected="false" aria-controls="audioPanel" onclick="setSidePanel(&#x27;audio&#x27;)" data-i18n="Audio">Audio</button>
                 <button id="subtitleTab" role="tab" aria-selected="false" aria-controls="subtitlePanel" onclick="setSidePanel(&#x27;subtitle&#x27;)" data-i18n="Subtitles">Subtitles</button>
             </div>
             <div id="mediaPanel" role="tabpanel" aria-labelledby="mediaTab">
@@ -183,10 +184,16 @@
                         <details class="download-options"><summary data-i18n="Download options">Download options</summary><label class="field"><span data-i18n="Save destination">Save destination</span><select id="downloadCategory" onchange="changeDownloadCategory(this.value)"><option value="movies" data-i18n="Movies (Filmes)">Movies (Filmes)</option><option value="series" data-i18n="Series (Series)">Series (Series)</option></select></label><button class="btn btn-vlc" id="chooseDownloadFolder" data-i18n="Save folder">Save folder</button>
                         <p id="downloadFolder" class="download-location" data-i18n="Saved in Downloads / StreamChromePro">Saved in Downloads / StreamChromePro</p></details>
                     </details>
-                    <details class="settings"><summary data-i18n="Playback settings">Playback settings</summary><div class="media-controls-bar" id="mediaControlsBar">
+                </section>
+            </div>
+            <div id="audioPanel" role="tabpanel" aria-labelledby="audioTab" hidden>
+                <section class="card-input">
+                    <h2 data-i18n="Audio">Audio</h2>
+                    <div class="media-controls-bar" id="mediaControlsBar">
                         <label class="field"> <span data-i18n="Audio track">Audio track</span> <select class="select-stream" id="selectAudio" aria-label="Audio track" onchange="onAudioChange()" data-i18n-aria="Audio track"><option value="" data-i18n="Default track">Default track</option></select></label>
                         <label class="field"> <span data-i18n="Video mode">Video mode</span> <select class="select-stream" id="videoMode" onchange="onAudioChange()"><option value="original" data-i18n="Original — preserve video">Original — preserve video</option><option value="compat" data-i18n="H.264 compatibility">H.264 compatibility</option><option value="remote720" data-i18n="Remote 720p (NVENC / mobile saver)">Remote 720p (NVENC / mobile saver)</option></select></label>
-                    </div><button class="btn btn-vlc" onclick="openInVLC()" data-i18n="Open in VLC">Open in VLC</button></details>
+                    </div>
+                    <button class="btn btn-vlc" onclick="openInVLC()" data-i18n="Open in VLC">Open in VLC</button>
                 </section>
             </div>
             <div id="subtitlePanel" role="tabpanel" aria-labelledby="subtitleTab" hidden>
@@ -278,7 +285,7 @@
     window.addEventListener('pagehide', () => stopHlsStream(true));
     window.addEventListener('streamchrome:source-changing', () => stopHlsStream(true));
     function attachHlsStream(playlistUrl, startPos, generation) {
-        stopHlsStream(false);
+        if (activeHls) { try { activeHls.destroy(); } catch {} activeHls = null; }
         const hls = new Hls({
             enableWorker: true,
             maxBufferLength: 24,
@@ -490,7 +497,7 @@
         const mode = $('videoMode').value;
         const canHls = typeof Hls !== 'undefined' && Hls.isSupported();
         if (canHls) {
-            stopHlsStream(false);
+            stopHlsStream(true);
             try {
                 const hlsSession = await api('/api/hls/start', {
                     url: source,
@@ -541,7 +548,7 @@
         document.body.dataset.hasMedia = 'true';
         window.setPlayerLoading?.(true, mediaTitleBar.textContent || $('headerMediaTitle')?.textContent || 'StreamChrome PRO', AppUI.translate('Buffering video…'));
         const streamUrl = '/stream?' + params;
-        stopHlsStream(false);
+        stopHlsStream(true);
         video.src = streamUrl;
         renderSubtitles();
         notice('playerStatus', 'Preparing playback…');
@@ -611,7 +618,7 @@
     }
     function setSidePanel(panel) {
         document.body.dataset.panelOpen = 'true';
-        for (const name of ['media', 'subtitle']) {
+        for (const name of ['media', 'audio', 'subtitle']) {
             $(name + 'Panel').hidden = name !== panel;
             $(name + 'Tab').setAttribute('aria-selected', String(name === panel));
         }
@@ -737,8 +744,13 @@
         $('headerSubtitles').focus();
     }
     function openMediaPanel(control) {
+        if (control === 'audio') {
+            setSidePanel('audio');
+            $('selectAudio').focus();
+            return;
+        }
         setSidePanel('media');
-        $(control === 'audio' ? 'selectAudio' : 'inputUrl').focus();
+        $('inputUrl').focus();
     }
     function openSettingsPanel() {
         setSidePanel('subtitle');
