@@ -141,6 +141,12 @@ data class LocalizedStrings(
     val removeFromFavorites: String,
     val switchDevice: String,
     val castEmbeddedAudioLimitHint: String,
+    val sendFromPhoneQr: String,
+    val qrDialogTitle: String,
+    val qrDialogHint: String,
+    val qrWaiting: String,
+    val qrReceived: String,
+    val qrNoWifi: String,
 )
 
 object AppStrings {
@@ -284,6 +290,12 @@ object AppStrings {
         removeFromFavorites = "Remove from favorites",
         switchDevice = "Switch TV",
         castEmbeddedAudioLimitHint = "Chromecast's default receiver does not expose embedded MKV audio tracks. For multi-audio MKV files, use Web Video Caster below or pick a different audio source before casting.",
+        sendFromPhoneQr = "Send from phone (QR Code)",
+        qrDialogTitle = "Add addon via phone",
+        qrDialogHint = "Scan this QR code with your phone on the same Wi-Fi, paste the manifest.json URL, and tap Send.",
+        qrWaiting = "Waiting for link from phone…",
+        qrReceived = "Link received! Adding addon…",
+        qrNoWifi = "Connect to Wi-Fi to receive an addon link from another device.",
     )
 
     private val pt = LocalizedStrings(
@@ -425,6 +437,12 @@ object AppStrings {
         removeFromFavorites = "Remover dos favoritos",
         switchDevice = "Trocar TV",
         castEmbeddedAudioLimitHint = "O receptor padrão do Chromecast não expõe faixas de áudio embutidas em MKV. Para MKV com vários áudios, use o Web Video Caster abaixo ou escolha outra fonte dublada antes de transmitir.",
+        sendFromPhoneQr = "Enviar pelo celular (QR Code)",
+        qrDialogTitle = "Adicionar addon pelo celular",
+        qrDialogHint = "Aponte a câmera do celular (no mesmo Wi-Fi) para este QR Code, cole o link manifest.json e toque em Enviar.",
+        qrWaiting = "Aguardando link do celular…",
+        qrReceived = "Link recebido! Salvando addon…",
+        qrNoWifi = "Conecte-se ao Wi-Fi para receber o link do addon pelo celular.",
     )
 
     private val es = LocalizedStrings(
@@ -566,6 +584,12 @@ object AppStrings {
         removeFromFavorites = "Quitar de favoritos",
         switchDevice = "Cambiar TV",
         castEmbeddedAudioLimitHint = "El receptor estándar de Chromecast no expone pistas de audio incrustadas en MKV. Para MKV multi-audio, usa Web Video Caster abajo o elige otra fuente antes de transmitir.",
+        sendFromPhoneQr = "Enviar desde el celular (QR)",
+        qrDialogTitle = "Agregar addon desde el celular",
+        qrDialogHint = "Escanea este código QR con tu celular en el mismo Wi-Fi, pega el enlace manifest.json y pulsa Enviar.",
+        qrWaiting = "Esperando enlace del celular…",
+        qrReceived = "¡Enlace recibido! Guardando addon…",
+        qrNoWifi = "Conéctate al Wi-Fi para recibir el enlace desde otro dispositivo.",
     )
 
     fun forLang(lang: AppLanguage): LocalizedStrings = when (lang) {

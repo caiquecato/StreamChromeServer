@@ -1,5 +1,6 @@
 package com.streamchrome.android.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -32,14 +34,23 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.streamchrome.android.data.AddonConfig
+import com.streamchrome.android.data.AddonQrReceiver
 import com.streamchrome.android.data.AppLanguage
 import com.streamchrome.android.data.AppPreferences
 import com.streamchrome.android.data.AppearanceStyle
@@ -81,6 +92,7 @@ fun SettingsScreen(
     val strings = LocalStrings.current
     val isTv = isTvDevice(LocalContext.current)
     val horizontalPad = if (isTv) 36.dp else 16.dp
+    var showQrDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -293,38 +305,69 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    FocusableCard(
-                        onClick = { if (!state.isValidating) onAddAddon() },
-                        enabled = !state.isValidating,
-                        containerColor = palette.accent,
-                        focusedColor = palette.accent,
-                        cornerRadius = 10.dp,
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        FocusableCard(
+                            onClick = { if (!state.isValidating) onAddAddon() },
+                            enabled = !state.isValidating,
+                            containerColor = palette.accent,
+                            focusedColor = palette.accent,
+                            cornerRadius = 10.dp,
                         ) {
-                            if (state.isValidating) {
-                                CircularProgressIndicator(
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (state.isValidating) {
+                                    CircularProgressIndicator(
+                                        color = palette.onAccent,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = palette.onAccent,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                Text(
+                                    text = if (state.isValidating) strings.validating else strings.addAddon,
                                     color = palette.onAccent,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = palette.onAccent,
-                                    modifier = Modifier.size(18.dp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
                                 )
                             }
-                            Text(
-                                text = if (state.isValidating) strings.validating else strings.addAddon,
-                                color = palette.onAccent,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
-                            )
+                        }
+
+                        FocusableCard(
+                            onClick = { showQrDialog = true },
+                            containerColor = if (isTv) palette.accent.copy(alpha = 0.22f) else palette.card,
+                            focusedColor = palette.cardFocused,
+                            cornerRadius = 10.dp,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.QrCode2,
+                                    contentDescription = null,
+                                    tint = if (isTv) palette.accent else palette.textPrimary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = strings.sendFromPhoneQr,
+                                    color = palette.textPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                )
+                            }
                         }
                     }
 
@@ -571,6 +614,114 @@ fun SettingsScreen(
                     text = "v${updateState.currentVersion}",
                     color = palette.textMuted,
                     fontSize = 12.sp,
+                )
+            }
+        }
+    }
+
+    if (showQrDialog) {
+        AddonQrDialog(
+            onManifestReceived = { url ->
+                onManifestInputChange(url)
+                onAddAddon()
+                showQrDialog = false
+            },
+            onDismiss = { showQrDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun AddonQrDialog(
+    onManifestReceived: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalAppPalette.current
+    val strings = LocalStrings.current
+    var statusText by remember { mutableStateOf(strings.qrWaiting) }
+    var serverUrl by remember { mutableStateOf<String?>(null) }
+    var qrBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+
+    DisposableEffect(Unit) {
+        val receiver = AddonQrReceiver { receivedUrl ->
+            statusText = strings.qrReceived
+            onManifestReceived(receivedUrl)
+        }
+        val startedUrl = receiver.start()
+        serverUrl = startedUrl
+        qrBitmap = startedUrl?.let { AddonQrReceiver.generateQrBitmap(it, 512) }
+        if (startedUrl == null) {
+            statusText = strings.qrNoWifi
+        }
+        onDispose {
+            receiver.stop()
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(palette.surface, RoundedCornerShape(16.dp))
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = strings.qrDialogTitle,
+                color = palette.textPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = strings.qrDialogHint,
+                color = palette.textMuted,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+            )
+
+            val bmp = qrBitmap
+            if (bmp != null) {
+                Box(
+                    modifier = Modifier
+                        .background(androidx.compose.ui.graphics.Color.White, RoundedCornerShape(12.dp))
+                        .padding(10.dp),
+                ) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = strings.qrDialogTitle,
+                        modifier = Modifier.size(210.dp),
+                    )
+                }
+            }
+
+            if (!serverUrl.isNullOrBlank()) {
+                Text(
+                    text = serverUrl.orEmpty(),
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
+
+            Text(
+                text = statusText,
+                color = if (serverUrl == null) palette.danger else palette.success,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
+
+            FocusableCard(
+                onClick = onDismiss,
+                cornerRadius = 8.dp,
+                containerColor = palette.card,
+            ) {
+                Text(
+                    text = strings.close,
+                    color = palette.focusBorder,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
                 )
             }
         }
