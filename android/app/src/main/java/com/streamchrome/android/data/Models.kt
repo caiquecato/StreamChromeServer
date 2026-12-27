@@ -77,6 +77,16 @@ data class MediaItem(
     val genres: List<String> = emptyList(),
 )
 
+data class FavoriteItem(
+    val imdbId: String,
+    val kind: String,
+    val title: String,
+    val year: String = "",
+    val imdbRating: String = "",
+    val poster: String = "",
+    val updatedAtMs: Long = 0L,
+)
+
 data class EpisodeItem(
     val id: String,
     val season: Int,

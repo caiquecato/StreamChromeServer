@@ -561,7 +561,7 @@ class StreamProHandler(BaseHTTPRequestHandler):
         try:
             if parsed.path in ('/', '/index.html'):
                 self.serve_asset()
-            elif parsed.path in ('/player_helpers.js', '/player.css', '/layouts.css', '/appearance.js', '/i18n.js', '/presentation.js', '/downloads.js', '/hls.min.js', '/hub.css', '/hub.js', '/series.css', '/season_queue.js', '/settings.js', '/settings.css', '/qrcode.js', '/manifest.webmanifest'):
+            elif parsed.path in ('/player_helpers.js', '/player.css', '/layouts.css', '/appearance.js', '/i18n.js', '/presentation.js', '/downloads.js', '/hls.min.js', '/hub.css', '/hub.js', '/series.css', '/season_queue.js', '/settings.js', '/settings.css', '/qrcode.js', '/manifest.webmanifest', '/brand-logo.png'):
                 self.serve_asset(parsed.path[1:])
             elif parsed.path.startswith('/api/poster/'):
                 poster_file = unquote(parsed.path[len('/api/poster/'):])
@@ -575,6 +575,8 @@ class StreamProHandler(BaseHTTPRequestHandler):
             elif parsed.path == '/api/catalog':
                 lang = query.get('lang', ['en'])[0][:2].lower()
                 self.send_json(_localize_media_payload(CATALOG.get_home_catalog(), lang))
+            elif parsed.path == '/api/favorites':
+                self.send_json({'favorites': CATALOG.list_favorites()})
             elif parsed.path == '/api/catalog/series':
                 lang = query.get('lang', ['en'])[0][:2].lower()
                 self.send_json(_localize_media_payload(CATALOG.get_series_detail(query.get('key', [''])[0]), lang))
@@ -797,6 +799,8 @@ class StreamProHandler(BaseHTTPRequestHandler):
                 })
             elif path == '/api/catalog/progress':
                 self.send_json(CATALOG.save_progress(data.get('id'), data.get('position', 0), data.get('duration', 0)))
+            elif path == '/api/favorites/toggle':
+                self.send_json(CATALOG.toggle_favorite(data))
             elif path == '/api/stremio/addons':
                 action = str(data.get('action') or 'add')
                 if action == 'remove':
@@ -919,11 +923,12 @@ class StreamProHandler(BaseHTTPRequestHandler):
         bundle = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent.parent))
         candidates = [Path(sys.executable).parent / 'assets' / filename, bundle / 'assets' / filename, Path(__file__).resolve().parent.parent / 'assets' / filename] if getattr(sys, 'frozen', False) else [bundle / 'assets' / filename]
         mime = (
-            'application/manifest+json' if filename.endswith('.webmanifest')
-            else 'text/javascript' if filename.endswith('.js')
-            else 'text/css' if filename.endswith('.css')
-            else 'text/html'
-        ) + '; charset=utf-8'
+            'image/png' if filename.endswith('.png')
+            else 'application/manifest+json; charset=utf-8' if filename.endswith('.webmanifest')
+            else 'text/javascript; charset=utf-8' if filename.endswith('.js')
+            else 'text/css; charset=utf-8' if filename.endswith('.css')
+            else 'text/html; charset=utf-8'
+        )
         for path in candidates:
             if path.is_file():
                 self.send_bytes(path.read_bytes(), mime)

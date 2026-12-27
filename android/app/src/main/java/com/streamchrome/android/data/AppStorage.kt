@@ -135,6 +135,59 @@ class AppStorage(context: Context) {
         prefs.edit().remove(KEY_PROGRESS).apply()
     }
 
+    fun getFavorites(): List<FavoriteItem> {
+        val raw = prefs.getString(KEY_FAVORITES, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val out = ArrayList<FavoriteItem>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val imdbId = obj.str("imdbId")
+                if (imdbId.isEmpty()) continue
+                out.add(
+                    FavoriteItem(
+                        imdbId = imdbId,
+                        kind = obj.str("kind", "movie"),
+                        title = obj.str("title", imdbId),
+                        year = obj.str("year"),
+                        imdbRating = obj.str("imdbRating"),
+                        poster = obj.str("poster"),
+                        updatedAtMs = obj.optLong("updatedAtMs", 0L),
+                    )
+                )
+            }
+            out.sortedByDescending { it.updatedAtMs }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun toggleFavorite(item: FavoriteItem): List<FavoriteItem> {
+        val current = getFavorites()
+        val exists = current.any { it.imdbId == item.imdbId && it.kind == item.kind }
+        val next = if (exists) {
+            current.filterNot { it.imdbId == item.imdbId && it.kind == item.kind }
+        } else {
+            listOf(item.copy(updatedAtMs = System.currentTimeMillis())) + current
+        }
+        val arr = JSONArray()
+        for (f in next) {
+            arr.put(
+                JSONObject().apply {
+                    put("imdbId", f.imdbId)
+                    put("kind", f.kind)
+                    put("title", f.title)
+                    put("year", f.year)
+                    put("imdbRating", f.imdbRating)
+                    put("poster", f.poster)
+                    put("updatedAtMs", f.updatedAtMs)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_FAVORITES, arr.toString()).apply()
+        return next
+    }
+
     fun getPreferences(): AppPreferences {
         val savedLang = AppLanguage.fromCode(prefs.getString(KEY_LANGUAGE, null))
             ?: AppLanguage.fromSystem()
@@ -176,6 +229,7 @@ class AppStorage(context: Context) {
         private const val PREFS_NAME = "streamchrome_android_prefs"
         private const val KEY_ADDONS = "stremio_addons_v1"
         private const val KEY_PROGRESS = "watch_progress_v1"
+        private const val KEY_FAVORITES = "favorites_v1"
         private const val KEY_TRANSLATE_PT_LEGACY = "translate_synopsis_pt_v1"
         private const val KEY_LANGUAGE = "app_language_v1"
         private const val KEY_STYLE = "appearance_style_v1"

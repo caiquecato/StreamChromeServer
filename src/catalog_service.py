@@ -158,6 +158,19 @@ class CatalogService:
                     updated_at INTEGER NOT NULL DEFAULT 0
                 )
             ''')
+            conn.execute('''
+                CREATE TABLE IF NOT EXISTS favorites (
+                    fav_key TEXT PRIMARY KEY,
+                    kind TEXT NOT NULL DEFAULT 'movie',
+                    imdb_id TEXT NOT NULL DEFAULT '',
+                    series_key TEXT NOT NULL DEFAULT '',
+                    item_id TEXT NOT NULL DEFAULT '',
+                    title TEXT NOT NULL DEFAULT '',
+                    year TEXT NOT NULL DEFAULT '',
+                    poster_url TEXT NOT NULL DEFAULT '',
+                    updated_at INTEGER NOT NULL DEFAULT 0
+                )
+            ''')
             conn.commit()
 
     def _parse_entry(self, path, kind):
@@ -935,3 +948,47 @@ class CatalogService:
             'season_count': season_count,
             'episode_count': episode_count,
         }
+
+    def list_favorites(self):
+        with self._connect() as conn:
+            rows = conn.execute(
+                'SELECT fav_key, kind, imdb_id, series_key, item_id, title, year, poster_url, updated_at '
+                'FROM favorites ORDER BY updated_at DESC'
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def toggle_favorite(self, payload):
+        if not isinstance(payload, dict):
+            raise ValueError('Invalid favorite payload.')
+        fav_key = str(payload.get('fav_key') or '').strip()
+        if not fav_key:
+            imdb_id = str(payload.get('imdb_id') or '').strip()
+            series_key = str(payload.get('series_key') or '').strip()
+            item_id = str(payload.get('item_id') or payload.get('id') or '').strip()
+            fav_key = imdb_id or (f'series:{series_key}' if series_key else (f'item:{item_id}' if item_id else ''))
+        if not fav_key:
+            raise ValueError('Missing favorite identifier.')
+        with self._scan_lock, self._connect() as conn:
+            existing = conn.execute('SELECT 1 FROM favorites WHERE fav_key = ?', (fav_key,)).fetchone()
+            if existing:
+                conn.execute('DELETE FROM favorites WHERE fav_key = ?', (fav_key,))
+                is_fav = False
+            else:
+                conn.execute(
+                    '''INSERT INTO favorites (fav_key, kind, imdb_id, series_key, item_id, title, year, poster_url, updated_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+                    (
+                        fav_key,
+                        'series' if str(payload.get('kind') or '') == 'series' else 'movie',
+                        str(payload.get('imdb_id') or '').strip(),
+                        str(payload.get('series_key') or '').strip(),
+                        str(payload.get('item_id') or payload.get('id') or '').strip(),
+                        str(payload.get('title') or fav_key).strip(),
+                        str(payload.get('year') or '').strip(),
+                        str(payload.get('poster_url') or payload.get('poster') or '').strip(),
+                        int(time.time()),
+                    ),
+                )
+                is_fav = True
+            conn.commit()
+        return {'fav_key': fav_key, 'favorite': is_fav, 'favorites': self.list_favorites()}

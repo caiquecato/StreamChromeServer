@@ -31,6 +31,8 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -64,6 +66,7 @@ import com.streamchrome.android.data.AddonConfig
 import com.streamchrome.android.data.AppLanguage
 import com.streamchrome.android.data.AppStrings
 import com.streamchrome.android.data.EpisodeItem
+import com.streamchrome.android.data.FavoriteItem
 import com.streamchrome.android.data.MediaMeta
 import com.streamchrome.android.data.Parsers
 import com.streamchrome.android.data.StreamSource
@@ -83,6 +86,8 @@ fun DetailScreen(
     appLanguage: AppLanguage,
     addons: List<AddonConfig>,
     watchProgressList: List<WatchProgress>,
+    favorites: List<FavoriteItem> = emptyList(),
+    onToggleFavorite: (FavoriteItem) -> Unit = {},
     connectedCast: ConnectedCastTarget? = null,
     onCastTargetChange: (ConnectedCastTarget?) -> Unit = {},
     onBack: () -> Unit,
@@ -166,11 +171,25 @@ fun DetailScreen(
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     item {
+                        val isFav = favorites.any { it.imdbId == meta.imdbId && it.kind == meta.kind }
                         DetailHeroSection(
                             meta = meta,
                             appLanguage = appLanguage,
                             isTv = isTv,
                             horizontalPad = horizontalPad,
+                            isFavorite = isFav,
+                            onToggleFavorite = {
+                                onToggleFavorite(
+                                    FavoriteItem(
+                                        imdbId = meta.imdbId,
+                                        kind = meta.kind,
+                                        title = meta.title,
+                                        year = meta.year,
+                                        imdbRating = meta.imdbRating,
+                                        poster = meta.poster,
+                                    )
+                                )
+                            },
                             connectedCast = connectedCast,
                             onOpenCast = { showAppCastDialog = true },
                             onBack = onBack,
@@ -547,6 +566,8 @@ private fun DetailHeroSection(
     appLanguage: AppLanguage,
     isTv: Boolean,
     horizontalPad: Dp,
+    isFavorite: Boolean = false,
+    onToggleFavorite: () -> Unit = {},
     connectedCast: ConnectedCastTarget? = null,
     onOpenCast: () -> Unit = {},
     onBack: () -> Unit,
@@ -614,19 +635,36 @@ private fun DetailHeroSection(
                     }
                 }
 
-                FocusableCard(
-                    onClick = onOpenCast,
-                    cornerRadius = 999.dp,
-                    containerColor = if (connectedCast != null) palette.accent.copy(alpha = 0.22f) else palette.surface.copy(alpha = 0.85f),
-                ) {
-                    Icon(
-                        imageVector = if (connectedCast != null) Icons.Default.CastConnected else Icons.Default.Cast,
-                        contentDescription = strings.castToTv,
-                        tint = if (connectedCast != null) palette.accent else palette.textPrimary,
-                        modifier = Modifier
-                            .padding(10.dp)
-                            .size(20.dp),
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FocusableCard(
+                        onClick = onToggleFavorite,
+                        cornerRadius = 999.dp,
+                        containerColor = if (isFavorite) palette.accent.copy(alpha = 0.22f) else palette.surface.copy(alpha = 0.85f),
+                    ) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            contentDescription = if (isFavorite) strings.removeFromFavorites else strings.addToFavorites,
+                            tint = if (isFavorite) palette.accent else palette.textPrimary,
+                            modifier = Modifier
+                                .padding(10.dp)
+                                .size(20.dp),
+                        )
+                    }
+
+                    FocusableCard(
+                        onClick = onOpenCast,
+                        cornerRadius = 999.dp,
+                        containerColor = if (connectedCast != null) palette.accent.copy(alpha = 0.22f) else palette.surface.copy(alpha = 0.85f),
+                    ) {
+                        Icon(
+                            imageVector = if (connectedCast != null) Icons.Default.CastConnected else Icons.Default.Cast,
+                            contentDescription = strings.castToTv,
+                            tint = if (connectedCast != null) palette.accent else palette.textPrimary,
+                            modifier = Modifier
+                                .padding(10.dp)
+                                .size(20.dp),
+                        )
+                    }
                 }
             }
 

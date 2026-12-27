@@ -136,6 +136,9 @@ data class LocalizedStrings(
     val tvAudioTracks: String,
     val tvSubtitleTracks: String,
     val dlnaNoTrackSwitchHint: String,
+    val favorites: String,
+    val addToFavorites: String,
+    val removeFromFavorites: String,
 )
 
 object AppStrings {
@@ -274,6 +277,9 @@ object AppStrings {
         tvAudioTracks = "TV audio",
         tvSubtitleTracks = "TV subtitles",
         dlnaNoTrackSwitchHint = "DLNA does not support remote audio/subtitle track switching. Use Chromecast or Web Video Caster for multi-audio control.",
+        favorites = "Favorites",
+        addToFavorites = "Add to favorites",
+        removeFromFavorites = "Remove from favorites",
     )
 
     private val pt = LocalizedStrings(
@@ -410,6 +416,9 @@ object AppStrings {
         tvAudioTracks = "Áudio na TV",
         tvSubtitleTracks = "Legendas na TV",
         dlnaNoTrackSwitchHint = "DLNA não permite trocar áudio/legenda remotamente. Use Chromecast ou Web Video Caster para escolher as faixas.",
+        favorites = "Favoritos",
+        addToFavorites = "Adicionar aos favoritos",
+        removeFromFavorites = "Remover dos favoritos",
     )
 
     private val es = LocalizedStrings(
@@ -546,6 +555,9 @@ object AppStrings {
         tvAudioTracks = "Audio en TV",
         tvSubtitleTracks = "Subtítulos en TV",
         dlnaNoTrackSwitchHint = "DLNA no permite cambiar audio/subtítulos remotamente. Usa Chromecast o Web Video Caster.",
+        favorites = "Favoritos",
+        addToFavorites = "Agregar a favoritos",
+        removeFromFavorites = "Quitar de favoritos",
     )
 
     fun forLang(lang: AppLanguage): LocalizedStrings = when (lang) {

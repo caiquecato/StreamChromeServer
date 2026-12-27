@@ -4,6 +4,7 @@ import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,16 +61,19 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.streamchrome.android.R
 import com.streamchrome.android.data.AddonConfig
 import com.streamchrome.android.data.AppLanguage
 import com.streamchrome.android.data.AppPreferences
 import com.streamchrome.android.data.AppStrings
+import com.streamchrome.android.data.FavoriteItem
 import com.streamchrome.android.data.MediaItem
 import com.streamchrome.android.data.PosterDensity
 import com.streamchrome.android.data.WatchProgress
@@ -94,6 +98,7 @@ fun HomeScreen(
     preferences: AppPreferences,
     addons: List<AddonConfig>,
     continueWatching: List<WatchProgress>,
+    favorites: List<FavoriteItem> = emptyList(),
     connectedCast: ConnectedCastTarget? = null,
     onCastTargetChange: (ConnectedCastTarget?) -> Unit = {},
     onSelectKind: (String) -> Unit,
@@ -240,6 +245,39 @@ fun HomeScreen(
                                 isTv = isTv,
                                 onClick = { onOpenTitle(entry.kind, entry.imdbId, entry.videoId) },
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Favorites row
+        if (favorites.isNotEmpty() && state.appliedSearch.isEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = strings.favorites,
+                        color = palette.textPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(favorites, key = { "fav_${it.kind}_${it.imdbId}" }) { fav ->
+                            Box(modifier = Modifier.width(if (isTv) 132.dp else 108.dp)) {
+                                PosterGridItem(
+                                    item = MediaItem(
+                                        imdbId = fav.imdbId,
+                                        kind = fav.kind,
+                                        title = fav.title,
+                                        year = fav.year,
+                                        imdbRating = fav.imdbRating,
+                                        poster = fav.poster,
+                                    ),
+                                    onClick = { onOpenTitle(fav.kind, fav.imdbId, null) },
+                                )
+                            }
                         }
                     }
                 }
@@ -403,20 +441,14 @@ private fun HomeTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
-                Box(
+                Image(
+                    painter = painterResource(id = R.drawable.ic_brand_logo),
+                    contentDescription = strings.appName,
+                    contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(palette.accent),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
-                        contentDescription = null,
-                        tint = palette.onAccent,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(8.dp)),
+                )
                 Text(
                     text = strings.appName,
                     style = MaterialTheme.typography.titleLarge,

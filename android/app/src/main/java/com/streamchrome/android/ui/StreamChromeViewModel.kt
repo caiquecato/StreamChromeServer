@@ -13,6 +13,7 @@ import com.streamchrome.android.data.AppUpdateInfo
 import com.streamchrome.android.data.AppUpdater
 import com.streamchrome.android.data.AppearanceStyle
 import com.streamchrome.android.data.EpisodeItem
+import com.streamchrome.android.data.FavoriteItem
 import com.streamchrome.android.data.MediaItem
 import com.streamchrome.android.data.MediaMeta
 import com.streamchrome.android.data.PosterDensity
@@ -103,6 +104,13 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
 
     private val _watchProgressList = MutableStateFlow(storage.getWatchProgressList())
     val watchProgressList: StateFlow<List<WatchProgress>> = _watchProgressList.asStateFlow()
+
+    private val _favorites = MutableStateFlow(storage.getFavorites())
+    val favorites: StateFlow<List<FavoriteItem>> = _favorites.asStateFlow()
+
+    fun toggleFavorite(item: FavoriteItem) {
+        _favorites.value = storage.toggleFavorite(item)
+    }
 
     private val _homeState = MutableStateFlow(HomeUiState(isLoading = true))
     val homeState: StateFlow<HomeUiState> = _homeState.asStateFlow()

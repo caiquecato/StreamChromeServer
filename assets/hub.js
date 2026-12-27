@@ -5,6 +5,66 @@
     const uiLang = () => ($('uiLanguage')?.value || document.documentElement?.lang || 'en').slice(0, 2).toLowerCase();
 
     let catalogData = { movies: [], series: [], continue_watching: [], featured: null, stats: {} };
+    let favoritesList = [];
+    const lastSeasons = (() => {
+        try { return JSON.parse(localStorage.getItem('sc_last_seasons') || '{}') || {}; } catch { return {}; }
+    })();
+    function rememberSeason(seriesKey, season) {
+        if (!seriesKey || !season) return;
+        lastSeasons[seriesKey] = Number(season);
+        try { localStorage.setItem('sc_last_seasons', JSON.stringify(lastSeasons)); } catch {}
+    }
+    function favKeyOf(item) {
+        if (!item) return '';
+        if (item.fav_key) return String(item.fav_key);
+        if (item.imdb_id) return String(item.imdb_id);
+        if (item.series_key) return `series:${item.series_key}`;
+        if (item.item_id || item.id) return `item:${item.item_id || item.id}`;
+        return '';
+    }
+    function isFavorited(item) {
+        const key = favKeyOf(item);
+        return !!key && favoritesList.some(f => f.fav_key === key);
+    }
+    async function loadFavorites() {
+        try {
+            const res = await callApi('/api/favorites');
+            favoritesList = Array.isArray(res?.favorites) ? res.favorites : [];
+        } catch { favoritesList = []; }
+    }
+    async function toggleFavoriteItem(item, btn) {
+        const key = favKeyOf(item);
+        if (!key) return;
+        try {
+            const res = await callApi('/api/favorites/toggle', {
+                fav_key: key,
+                kind: item.kind === 'series' || (!item.id && item.series_key) ? 'series' : 'movie',
+                imdb_id: item.imdb_id || '',
+                series_key: item.series_key || '',
+                item_id: item.item_id || item.id || '',
+                title: item.title || item.series_title || key,
+                year: item.year ? String(item.year) : '',
+                poster_url: item.poster_url || item.poster || '',
+            });
+            favoritesList = Array.isArray(res?.favorites) ? res.favorites : [];
+            if (btn) {
+                btn.textContent = res.favorite ? `★ ${t('Favorited')}` : `☆ ${t('Favorite')}`;
+                btn.setAttribute('aria-pressed', String(!!res.favorite));
+            }
+            if (currentView === 'catalog') renderCatalog();
+        } catch {}
+    }
+    function makeFavoriteButton(item) {
+        const fav = isFavorited(item);
+        const btn = el('button', {
+            type: 'button',
+            className: 'btn btn-vlc',
+            'aria-pressed': String(fav),
+            text: fav ? `★ ${t('Favorited')}` : `☆ ${t('Favorite')}`,
+            onClick: () => toggleFavoriteItem(item, btn),
+        });
+        return btn;
+    }
     let discoverState = { kind: 'movie', catalogKey: '', catalogs: null, genre: '', items: [], loading: false, error: '', nextSkip: 0, hasMore: false, query: '' };
     let discoverRequest = 0;
     let discoverObserver = null;
@@ -286,6 +346,26 @@
                     wide: true,
                     onClick: () => playCatalogItem(item.id, item.position || 0),
                     onDetails: () => openLocalDetailModal(item),
+                }))),
+            ]));
+        }
+
+        const favs = favoritesList.filter(filter);
+        if (favs.length) {
+            children.push(el('section', { className: 'hub-section' }, [
+                el('div', { className: 'hub-section-head' }, [el('h2', { text: `★ ${t('Favorites')} (${favs.length})` })]),
+                el('div', { className: 'poster-grid' }, favs.map(fav => makeMediaCard(fav, {
+                    isSeries: fav.kind === 'series',
+                    onClick: () => {
+                        if (fav.series_key) openSeriesModal(fav.series_key);
+                        else if (fav.item_id) playCatalogItem(fav.item_id, 0);
+                        else if (fav.imdb_id) openImdbModal(fav.kind || 'movie', fav.imdb_id, '', fav.title || '', fav.year || '');
+                    },
+                    onDetails: () => {
+                        if (fav.imdb_id) openImdbModal(fav.kind || 'movie', fav.imdb_id, '', fav.title || '', fav.year || '');
+                        else if (fav.series_key) openLocalDetailModal({ series_key: fav.series_key, kind: 'series', title: fav.title });
+                        else if (fav.item_id) openLocalDetailModal({ id: fav.item_id, kind: 'movie', title: fav.title });
+                    },
                 }))),
             ]));
         }
@@ -675,6 +755,15 @@
 
             const actions = [
                 primaryBtn,
+                makeFavoriteButton({
+                    kind: isSeries ? 'series' : 'movie',
+                    imdb_id: d.imdb_id || '',
+                    series_key: d.series_key || '',
+                    id: d.id || '',
+                    title: d.title || item.title || '',
+                    year: d.year ? String(d.year) : '',
+                    poster_url: d.poster_url || '',
+                }),
                 el('button', {
                     type: 'button', className: 'btn btn-vlc', text: t('Open folder'),
                     onClick: () => openLocalItemFolder(isSeries ? { series_key: d.series_key } : { id: d.id }),
@@ -839,14 +928,16 @@
                     type: 'button', className: 'btn btn-vlc', text: t('Pause'),
                     onClick: async () => {
                         await callApi('/api/library/download/pause', { id: job.id });
-                        refreshLibraryDownloads();
+                        loadFavorites();
+        refreshLibraryDownloads();
                     },
                 }));
                 jobActions.push(el('button', {
                     type: 'button', className: 'btn btn-vlc', text: t('Cancel'),
                     onClick: async () => {
                         await callApi('/api/library/download/cancel', { id: job.id });
-                        refreshLibraryDownloads();
+                        loadFavorites();
+        refreshLibraryDownloads();
                     },
                 }));
             } else if (job.state === 'paused' || job.state === 'failed') {
@@ -854,14 +945,16 @@
                     type: 'button', className: 'btn btn-play', text: t('Resume'),
                     onClick: async () => {
                         await callApi('/api/library/download/resume', { id: job.id });
-                        refreshLibraryDownloads();
+                        loadFavorites();
+        refreshLibraryDownloads();
                     },
                 }));
                 jobActions.push(el('button', {
                     type: 'button', className: 'btn btn-vlc', text: t('Cancel'),
                     onClick: async () => {
                         await callApi('/api/library/download/cancel', { id: job.id });
-                        refreshLibraryDownloads();
+                        loadFavorites();
+        refreshLibraryDownloads();
                     },
                 }));
             } else if (job.state === 'complete' && job.catalog_item_id) {
@@ -967,14 +1060,16 @@
         try {
             const detail = await callApi('/api/catalog/series?key=' + encodeURIComponent(seriesKey));
             const seasons = detail.seasons || [];
-            let activeSeason = seasons[0]?.season || 1;
+            const savedSeason = Number(lastSeasons[detail.series_key] || 0);
+            let activeSeason = seasons.some(s => s.season === savedSeason) ? savedSeason : (seasons[0]?.season || 1);
             const epList = el('div', { className: 'episode-list' });
             const pills = el('div', { className: 'hub-pills' });
 
             const drawEpisodes = () => {
+                rememberSeason(detail.series_key, activeSeason);
                 const seasonObj = seasons.find(s => s.season === activeSeason) || seasons[0];
                 epList.replaceChildren(...(seasonObj?.episodes || []).map(ep => {
-                    const row = el('button', { type: 'button', className: 'episode-row', onClick: () => { closeModal(); playCatalogItem(ep.id, ep.position || 0); } });
+                    const row = el('button', { type: 'button', className: 'episode-row', onClick: () => { rememberSeason(detail.series_key, activeSeason); closeModal(); playCatalogItem(ep.id, ep.position || 0); } });
                     const thumb = ep.backdrop_url ? el('img', { className: 'episode-thumb', src: ep.backdrop_url, alt: '' }) : el('div', { className: 'episode-thumb' });
                     const text = el('div', {}, [
                         el('div', { className: 'episode-row-title', text: `E${String(ep.episode || 1).padStart(2, '0')} · ${ep.title || ep.filename}` }),
@@ -1000,6 +1095,14 @@
                     el('div', { className: 'hub-meta-line', text: [detail.year, detail.rating ? `IMDb ${detail.rating}` : '', detail.cast_text].filter(Boolean).join(' · ') }),
                     detail.overview ? el('p', { className: 'notice', text: detail.overview }) : null,
                     el('div', { className: 'detail-actions' }, [
+                        makeFavoriteButton({
+                            kind: 'series',
+                            imdb_id: detail.imdb_id || '',
+                            series_key: detail.series_key || '',
+                            title: detail.title || '',
+                            year: detail.year ? String(detail.year) : '',
+                            poster_url: detail.poster_url || '',
+                        }),
                         el('button', { type: 'button', className: 'btn btn-vlc', text: t('Details'), onClick: () => openLocalDetailModal({ series_key: detail.series_key, kind: 'series', title: detail.title }) }),
                         el('button', { type: 'button', className: 'btn btn-vlc', text: t('Open folder'), onClick: () => openLocalItemFolder({ series_key: detail.series_key }) }),
                         detail.imdb_id ? el('button', { type: 'button', className: 'btn btn-vlc', text: t('View in Discover'), onClick: () => openImdbModal('series', detail.imdb_id) }) : null,
@@ -1031,6 +1134,13 @@
                     onClick: () => { closeModal(); playCatalogItem(firstLocal.id, 0); },
                 }));
             }
+            actions.push(makeFavoriteButton({
+                kind: kind === 'series' ? 'series' : 'movie',
+                imdb_id: meta.imdb_id || imdbId || '',
+                title: meta.title || fallbackTitle || '',
+                year: meta.year ? String(meta.year) : fallbackYear || '',
+                poster_url: meta.poster || '',
+            }));
             actions.push(el('a', { className: 'btn btn-vlc', href: meta.stremio_url, text: t('Open in Stremio') }));
             actions.push(el('button', {
                 type: 'button', className: 'btn btn-vlc', text: t('Search Subtitles'),
@@ -1552,6 +1662,7 @@
             });
         }
 
+        loadFavorites();
         refreshLibraryDownloads();
 
         root.addEventListener('streamchrome:preferences', () => {
