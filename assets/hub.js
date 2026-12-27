@@ -237,12 +237,17 @@
     function makeMediaCard(item, { wide = false, isSeries = false, isDiscover = false, onClick, onDetails } = {}) {
         const btn = el('button', { type: 'button', className: 'media-card' + (wide ? ' wide-card' : ''), onClick });
         const thumb = el('div', { className: 'media-thumb' });
+        const cinemetaBg = item.imdb_id ? `https://images.metahub.space/background/medium/${encodeURIComponent(item.imdb_id)}/img` : '';
         const imgUrl = wide
-            ? (item.backdrop_url || item.poster_url || item.poster)
+            ? (cinemetaBg || item.backdrop_url || item.poster_url || item.poster)
             : (item.poster_url || item.poster || item.backdrop_url);
         if (imgUrl) {
             const img = el('img', { src: imgUrl, alt: item.title || '', loading: 'lazy' });
             img.addEventListener('error', () => {
+                if (wide && cinemetaBg && img.src === cinemetaBg && (item.backdrop_url || item.poster_url)) {
+                    img.src = item.backdrop_url || item.poster_url;
+                    return;
+                }
                 img.remove();
                 thumb.append(el('span', { className: 'media-fallback-title', text: item.title || item.filename || '' }));
             });
@@ -368,8 +373,16 @@
                 ]),
             ]);
             const media = el('div', { className: 'hub-featured-media' });
-            const bg = f.backdrop_url || f.poster_url;
-            if (bg) media.append(el('img', { src: bg, alt: f.title || '' }));
+            const heroBg = (f.imdb_id ? `https://images.metahub.space/background/large/${encodeURIComponent(f.imdb_id)}/img` : '') || f.backdrop_url || f.poster_url;
+            if (heroBg) {
+                const heroImg = el('img', { src: heroBg, alt: f.title || '' });
+                heroImg.addEventListener('error', () => {
+                    const fallback = f.backdrop_url || f.poster_url;
+                    if (fallback && heroImg.src !== fallback) heroImg.src = fallback;
+                    else heroImg.remove();
+                });
+                media.append(heroImg);
+            }
             const changeHero = delta => { heroIndex = (heroIndex + delta + heroes.length) % heroes.length; renderCatalog(); };
             const controls = heroes.length > 1 ? el('div', {className: 'hero-controls'}, [
                 el('button', {type: 'button', 'aria-label': t('Previous feature'), text: '‹', onClick: () => changeHero(-1)}),

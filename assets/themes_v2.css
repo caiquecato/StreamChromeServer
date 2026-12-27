@@ -162,10 +162,14 @@ html[data-layout] .hero-controls {
     right: 20px;
     bottom: 18px;
     z-index: 4;
-    background: rgba(0, 0, 0, 0.48) !important;
+    background: rgba(0, 0, 0, 0.56) !important;
     backdrop-filter: blur(10px);
     border-radius: 999px;
     padding: 4px 8px;
+}
+html[data-layout] .hero-controls button,
+html[data-layout] .hero-controls .notice {
+    color: #f5f7fa !important;
 }
 
 /* ========== WIDESCREEN FULL-BLEED HERO (Prime, Noir, Glass, Daylight) ========== */
@@ -215,6 +219,12 @@ html[data-layout='daylight'] .hub-featured-media::after {
     pointer-events: none;
 }
 
+html[data-layout='prime'] .hub-featured {
+    border: 0 !important;
+    border-radius: 0 !important;
+    margin: -18px -22px 0 !important;
+    min-height: 440px !important;
+}
 html[data-layout='prime'] .hub-featured-media::after {
     background: linear-gradient(90deg, #050a12 20%, rgba(5, 10, 18, 0.84) 48%, rgba(5, 10, 18, 0.14) 100%),
                 linear-gradient(0deg, #050a12 0%, rgba(5, 10, 18, 0) 36%);
@@ -390,11 +400,17 @@ html[data-layout] .media-card-title {
     white-space: nowrap !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
+    text-align: left !important;
+    width: 100% !important;
+    display: block !important;
 }
 
 html[data-layout] .media-card-sub {
     font-size: 12px !important;
     color: var(--text-muted) !important;
+    text-align: left !important;
+    width: 100% !important;
+    display: block !important;
 }
 
 html[data-layout] .media-progress {
