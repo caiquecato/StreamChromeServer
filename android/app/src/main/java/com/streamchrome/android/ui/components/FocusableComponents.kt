@@ -150,10 +150,13 @@ fun <T> SegmentedToggle(
     fillWidth: Boolean = false,
 ) {
     val palette = LocalAppPalette.current
+    val pillBg = if (palette.isDark) Color.White.copy(alpha = 0.08f) else palette.surface
+    val pillActiveBg = if (palette.isDark) Color.White.copy(alpha = 0.18f) else palette.accent
+    val pillActiveFg = if (palette.isDark) Color.White else palette.onAccent
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(palette.surface)
+            .clip(RoundedCornerShape(999.dp))
+            .background(pillBg)
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -164,10 +167,10 @@ fun <T> SegmentedToggle(
             val focused by interactionSource.collectIsFocusedAsState()
             Box(
                 modifier = (if (fillWidth) Modifier.weight(1f) else Modifier)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(999.dp))
                     .background(
                         when {
-                            isSelected -> palette.accent
+                            isSelected -> pillActiveBg
                             focused -> palette.cardFocused
                             else -> Color.Transparent
                         }
@@ -177,14 +180,14 @@ fun <T> SegmentedToggle(
                         indication = ripple(color = palette.focusBorder),
                         onClick = { onSelect(value) },
                     )
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = label,
-                    color = if (isSelected) palette.onAccent else palette.textSecondary,
-                    fontSize = 13.sp,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isSelected) pillActiveFg else palette.textSecondary,
+                    fontSize = 12.5.sp,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
