@@ -74,6 +74,7 @@ import com.streamchrome.android.data.AddonConfig
 import com.streamchrome.android.data.AppLanguage
 import com.streamchrome.android.data.AppPreferences
 import com.streamchrome.android.data.AppStrings
+import com.streamchrome.android.data.AppearanceStyle
 import com.streamchrome.android.data.FavoriteItem
 import com.streamchrome.android.data.MediaItem
 import com.streamchrome.android.data.PosterDensity
@@ -128,6 +129,7 @@ fun HomeScreen(
 
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var showCastDialog by rememberSaveable { mutableStateOf(false) }
+    var showFavoritesTab by rememberSaveable { mutableStateOf(false) }
     val showSearchField = isWide || searchExpanded || state.searchInput.isNotEmpty() || state.appliedSearch.isNotEmpty()
 
     LazyVerticalGrid(
@@ -151,11 +153,18 @@ fun HomeScreen(
             HomeTopBar(
                 isWide = isWide,
                 showSearchField = showSearchField,
-                kind = state.kind,
+                kind = if (showFavoritesTab) "favorites" else state.kind,
                 searchInput = state.searchInput,
                 appliedSearch = state.appliedSearch,
                 onToggleSearch = { searchExpanded = !searchExpanded },
-                onSelectKind = onSelectKind,
+                onSelectKind = { next ->
+                    if (next == "favorites") {
+                        showFavoritesTab = true
+                    } else {
+                        showFavoritesTab = false
+                        onSelectKind(next)
+                    }
+                },
                 onSearchInputChange = onSearchInputChange,
                 onSearchSubmit = onSearchSubmit,
                 onSearchClear = {
@@ -228,6 +237,55 @@ fun HomeScreen(
             }
         }
 
+        // Featured Cinematic Hero Banner (style-aware geometry per concept)
+        val heroItem = if (!showFavoritesTab && state.appliedSearch.isEmpty()) state.items.firstOrNull() else null
+        if (heroItem != null) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                FeaturedHeroBanner(
+                    item = heroItem,
+                    style = preferences.style,
+                    isTv = isTv,
+                    isWatched = heroItem.imdbId in watchedIds,
+                    onClick = { onOpenTitle(heroItem.kind, heroItem.imdbId, null) },
+                )
+            }
+        }
+
+        // Favorites Tab Grid
+        if (showFavoritesTab) {
+            if (favorites.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 48.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = strings.favorites,
+                            color = palette.textMuted,
+                            fontSize = 15.sp,
+                        )
+                    }
+                }
+            } else {
+                items(favorites, key = { "favtab_${it.kind}_${it.imdbId}" }) { fav ->
+                    PosterGridItem(
+                        item = MediaItem(
+                            imdbId = fav.imdbId,
+                            kind = fav.kind,
+                            title = fav.title,
+                            year = fav.year,
+                            imdbRating = fav.imdbRating,
+                            poster = fav.poster,
+                        ),
+                        watched = fav.imdbId in watchedIds,
+                        onClick = { onOpenTitle(fav.kind, fav.imdbId, null) },
+                    )
+                }
+            }
+        } else {
+
         // Continue Watching row
         if (continueWatching.isNotEmpty() && state.appliedSearch.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -245,6 +303,7 @@ fun HomeScreen(
                             ContinueWatchingCard(
                                 entry = entry,
                                 isTv = isTv,
+                                watched = entry.videoId in watchedIds || entry.imdbId in watchedIds,
                                 onClick = { onOpenTitle(entry.kind, entry.imdbId, entry.videoId) },
                             )
                         }
@@ -404,6 +463,7 @@ fun HomeScreen(
                 }
             }
         }
+        }
     }
 
     if (showCastDialog) {
@@ -464,7 +524,7 @@ private fun HomeTopBar(
 
             if (isWide) {
                 SegmentedToggle(
-                    options = listOf("movie" to strings.movies, "series" to strings.series),
+                    options = listOf("movie" to strings.movies, "series" to strings.series, "favorites" to strings.favorites),
                     selected = kind,
                     onSelect = onSelectKind,
                 )
@@ -566,7 +626,7 @@ private fun HomeTopBar(
             }
 
             SegmentedToggle(
-                options = listOf("movie" to strings.movies, "series" to strings.series),
+                options = listOf("movie" to strings.movies, "series" to strings.series, "favorites" to strings.favorites),
                 selected = kind,
                 onSelect = onSelectKind,
                 fillWidth = true,
@@ -634,12 +694,221 @@ private fun EmbeddedSearchField(
 }
 
 @Composable
-private fun ContinueWatchingCard(
-    entry: WatchProgress,
+private fun FeaturedHeroBanner(
+    item: MediaItem,
+    style: AppearanceStyle,
     isTv: Boolean,
+    isWatched: Boolean,
     onClick: () -> Unit,
 ) {
     val palette = LocalAppPalette.current
+    val strings = LocalStrings.current
+    val bgUrl = if (item.imdbId.isNotBlank()) {
+        "https://images.metahub.space/background/large/${item.imdbId}/img"
+    } else {
+        item.poster
+    }
+    val heroHeight = if (isTv) 252.dp else 196.dp
+    val cornerDp = when (style) {
+        AppearanceStyle.GLASS -> 20.dp
+        AppearanceStyle.DAYLIGHT -> 16.dp
+        AppearanceStyle.NOIR -> 14.dp
+        AppearanceStyle.AMBER -> 10.dp
+        AppearanceStyle.PRIME -> 14.dp
+    }
+    val isDarkHero = true
+    val heroBg = when (style) {
+        AppearanceStyle.DAYLIGHT -> Color(0xFF141518)
+        AppearanceStyle.AMBER -> Color(0xFF1A1916)
+        else -> palette.surface
+    }
+    val ctaBg = when (style) {
+        AppearanceStyle.PRIME -> Color(0xFFF5F7FA)
+        AppearanceStyle.NOIR -> Color(0x44E5A93C)
+        AppearanceStyle.AMBER -> Color(0xFFF5AB24)
+        AppearanceStyle.GLASS -> Color(0xFF60A5FA)
+        AppearanceStyle.DAYLIGHT -> Color(0xFFD98A00)
+    }
+    val ctaText = when (style) {
+        AppearanceStyle.PRIME -> Color(0xFF050A12)
+        AppearanceStyle.NOIR -> Color(0xFFF4F4F5)
+        AppearanceStyle.AMBER -> Color(0xFF141311)
+        AppearanceStyle.GLASS -> Color(0xFF0B0E14)
+        AppearanceStyle.DAYLIGHT -> Color.White
+    }
+
+    FocusableCard(
+        onClick = onClick,
+        cornerRadius = cornerDp,
+        containerColor = heroBg,
+        showRestBorder = style == AppearanceStyle.GLASS || style == AppearanceStyle.AMBER,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        if (style == AppearanceStyle.AMBER && isTv) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(heroHeight),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(0.44f)
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = Color(0xFFF6F4EE),
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = listOfNotNull(
+                            item.year.takeIf { it.isNotBlank() },
+                            item.imdbRating.takeIf { it.isNotBlank() }?.let { "IMDb $it" },
+                        ).joinToString(" · "),
+                        color = Color(0xFFA19A8D),
+                        fontSize = 12.sp,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(ctaBg)
+                                .padding(horizontal = 18.dp, vertical = 9.dp),
+                        ) {
+                            Text(strings.play, color = ctaText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+                        if (isWatched) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = strings.watched,
+                                tint = palette.accent,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                }
+                AsyncImage(
+                    model = bgUrl,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .weight(0.56f)
+                        .fillMaxSize(),
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(heroHeight),
+            ) {
+                if (bgUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = bgUrl,
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    heroBg.copy(alpha = if (style == AppearanceStyle.GLASS) 0.88f else 0.94f),
+                                    heroBg.copy(alpha = if (style == AppearanceStyle.NOIR) 0.62f else 0.50f),
+                                    Color.Transparent,
+                                )
+                            )
+                        )
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(horizontal = if (isTv) 26.dp else 16.dp, vertical = if (isTv) 22.dp else 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = if (isDarkHero) Color.White else palette.textPrimary,
+                        fontSize = if (isTv) 28.sp else 20.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val meta = listOfNotNull(
+                        item.year.takeIf { it.isNotBlank() },
+                        item.imdbRating.takeIf { it.isNotBlank() }?.let { "IMDb $it" },
+                    ).joinToString(" · ")
+                    if (meta.isNotBlank()) {
+                        Text(
+                            text = meta,
+                            color = Color(0xFFD1D5DB),
+                            fontSize = 12.sp,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(ctaBg)
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                tint = ctaText,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = strings.play,
+                                color = ctaText,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                            )
+                        }
+                        if (isWatched) {
+                            BadgePill(
+                                text = "✓ ${strings.watched}",
+                                backgroundColor = Color(0xCC0D1B12),
+                                textColor = Color(0xFF4ADE80),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContinueWatchingCard(
+    entry: WatchProgress,
+    isTv: Boolean,
+    watched: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val palette = LocalAppPalette.current
+    val strings = LocalStrings.current
     Column(
         modifier = Modifier.width(if (isTv) 228.dp else 184.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -692,6 +961,19 @@ private fun ContinueWatchingCard(
                         .background(Color(0x99000000))
                         .padding(5.dp),
                 )
+                if (watched) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = strings.watched,
+                        tint = palette.success,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .size(20.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xCC0D0E10)),
+                    )
+                }
                 LinearProgressIndicator(
                     progress = { entry.progressFraction },
                     modifier = Modifier

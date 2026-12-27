@@ -8,7 +8,7 @@
     function normalizePreferences(input){
         input=input&&typeof input==='object'?input:{};
         const mapped=LEGACY_MAP[input.layout]||input.layout;
-        const layout=LAYOUTS.includes(mapped)?mapped:'prime';
+        const layout=LAYOUTS.includes(mapped)?mapped:'glass';
         const theme=layout==='daylight'?'light':(THEMES.includes(input.theme)?input.theme:'dark');
         return {layout,theme,language:LANGUAGES.includes(input.language)?input.language:'en'};
     }

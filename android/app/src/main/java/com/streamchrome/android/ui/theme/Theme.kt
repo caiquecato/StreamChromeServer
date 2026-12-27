@@ -244,7 +244,7 @@ fun stylePreviewAccent(style: AppearanceStyle): Color = when (style) {
     AppearanceStyle.DAYLIGHT -> Color(0xFFD98A00)
 }
 
-val LocalAppPalette = staticCompositionLocalOf { paletteFor(AppearanceStyle.PRIME, true) }
+val LocalAppPalette = staticCompositionLocalOf { paletteFor(AppearanceStyle.GLASS, true) }
 val LocalStrings = staticCompositionLocalOf { AppStrings.forLang(AppLanguage.EN) }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

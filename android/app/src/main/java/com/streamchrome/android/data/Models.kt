@@ -36,7 +36,7 @@ enum class AppearanceStyle(val id: String, val displayName: String) {
             "amber", "studio" -> AMBER
             "glass" -> GLASS
             "daylight", "library" -> DAYLIGHT
-            else -> PRIME
+            else -> GLASS
         }
     }
 }
@@ -65,7 +65,7 @@ enum class PosterDensity(val id: String) {
 
 data class AppPreferences(
     val language: AppLanguage = AppLanguage.fromSystem(),
-    val style: AppearanceStyle = AppearanceStyle.PRIME,
+    val style: AppearanceStyle = AppearanceStyle.GLASS,
     val themeMode: ThemeMode = ThemeMode.DARK,
     val posterDensity: PosterDensity = PosterDensity.COMPACT,
     val translateSynopses: Boolean = true,

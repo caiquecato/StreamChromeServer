@@ -359,6 +359,7 @@
         ['Studio Amber', 'Studio Amber', 'Studio Amber'],
         ['Glass Horizon', 'Glass Horizon', 'Glass Horizon'],
         ['Daylight Gallery', 'Daylight Gallery', 'Daylight Gallery'],
+        ['Use ☆ Favorite on any movie or series to save it here.', 'Use ☆ Favoritar em qualquer filme ou série para salvar aqui.', 'Usa ☆ Favorito en cualquier película o serie para guardarla aquí.'],
         ['No local matches for {query}', 'Nenhum resultado para "{query}" no local', 'Sin resultados para "{query}" en local'],
         ['No local matches', 'Nenhum resultado no disco', 'Sin resultados locales'],
         ['Search this title on IMDb & Stremio instead.', 'Busque este título no catálogo IMDb & Stremio.', 'Busca este título en el catálogo IMDb y Stremio.'],

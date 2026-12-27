@@ -36,6 +36,7 @@
                 btn.setAttribute('aria-pressed', String(!!res.watched));
             }
             if (currentView === 'catalog') renderCatalog();
+            else if (currentView === 'favorites') renderFavoritesView();
         } catch {}
     }
     function makeWatchedButton(item) {
@@ -95,6 +96,7 @@
                 btn.setAttribute('aria-pressed', String(!!res.favorite));
             }
             if (currentView === 'catalog') renderCatalog();
+            else if (currentView === 'favorites') renderFavoritesView();
         } catch {}
     }
     function makeFavoriteButton(item) {
@@ -216,9 +218,10 @@
         if (view !== 'discover') discoverObserver?.disconnect();
         document.body.dataset.view = view;
         if ($('catalogView')) $('catalogView').hidden = view !== 'catalog';
+        if ($('favoritesView')) $('favoritesView').hidden = view !== 'favorites';
         if ($('discoverView')) $('discoverView').hidden = view !== 'discover';
         if ($('settingsView')) $('settingsView').hidden = view !== 'settings';
-        for (const [id, key] of [['navCatalog', 'catalog'], ['navDiscover', 'discover'], ['navPlayer', 'player'], ['navSettings', 'settings']]) {
+        for (const [id, key] of [['navCatalog', 'catalog'], ['navFavorites', 'favorites'], ['navDiscover', 'discover'], ['navPlayer', 'player'], ['navSettings', 'settings']]) {
             const btn = $(id);
             if (btn) {
                 if (key === view) btn.setAttribute('aria-current', 'page');
@@ -226,6 +229,7 @@
             }
         }
         if (view === 'settings') root.StreamSettings?.open();
+        else if (view === 'favorites') loadFavorites().finally(renderFavoritesView);
         else if (view === 'catalog') saveCurrentProgress().finally(loadCatalog);
         else if (view === 'discover') {
             if (!discoverState.items.length || !discoverState.catalogs) loadDiscover();
@@ -263,7 +267,7 @@
             thumb.append(el('span', { className: 'media-badge media-badge-local', text: t('On Disk') }));
         }
         if (isWatched(item)) {
-            thumb.append(el('span', { className: 'media-badge media-badge-watched', text: `✓ ${t('Watched')}` }));
+            thumb.append(el('span', { className: 'media-badge media-badge-watched', text: '✓' , title: t('Watched'), 'aria-label': t('Watched') }));
         }
         if (item.progress > 0.01 && item.progress < 0.96) {
             const bar = el('div', { className: 'media-progress' }, [
@@ -305,6 +309,40 @@
             return el('div', { className: 'media-card-wrap' }, [btn, moreBtn]);
         }
         return btn;
+    }
+
+    function renderFavoritesView() {
+        const container = $('favoritesView');
+        if (!container) return;
+        const rawTerm = ($('hubSearchInput')?.value || '').trim();
+        const term = rawTerm.toLowerCase();
+        const favs = favoritesList.filter(item => !term || `${item.title || ''} ${item.imdb_id || ''}`.toLowerCase().includes(term));
+        if (!favs.length) {
+            container.replaceChildren(el('div', { className: 'hub-empty-card' }, [
+                el('h2', { text: t('Favorites') }),
+                el('p', { text: t('Use ☆ Favorite on any movie or series to save it here.') }),
+                el('div', { className: 'detail-actions' }, [
+                    el('button', { type: 'button', className: 'btn btn-play', text: t('Explore Discover'), onClick: () => setHubView('discover') }),
+                ]),
+            ]));
+            return;
+        }
+        container.replaceChildren(el('section', { className: 'hub-section' }, [
+            el('div', { className: 'hub-section-head' }, [el('h2', { text: `★ ${t('Favorites')} (${favs.length})` })]),
+            el('div', { className: 'poster-grid' }, favs.map(fav => makeMediaCard(fav, {
+                isSeries: fav.kind === 'series',
+                onClick: () => {
+                    if (fav.series_key) openSeriesModal(fav.series_key);
+                    else if (fav.item_id) playCatalogItem(fav.item_id, 0);
+                    else if (fav.imdb_id) openImdbModal(fav.kind || 'movie', fav.imdb_id, '', fav.title || '', fav.year || '');
+                },
+                onDetails: () => {
+                    if (fav.imdb_id) openImdbModal(fav.kind || 'movie', fav.imdb_id, '', fav.title || '', fav.year || '');
+                    else if (fav.series_key) openLocalDetailModal({ series_key: fav.series_key, kind: 'series', title: fav.title });
+                    else if (fav.item_id) openLocalDetailModal({ id: fav.item_id, kind: 'movie', title: fav.title });
+                },
+            }))),
+        ]));
     }
 
     function renderCatalog() {
@@ -358,6 +396,20 @@
                         text: f.position > 10 ? t('Resume playback') : t('Watch now'),
                         onClick: () => playCatalogItem(f.id, f.position || 0),
                     }),
+                    makeFavoriteButton({
+                        kind: f.series_key ? 'series' : 'movie',
+                        imdb_id: f.imdb_id || '',
+                        series_key: f.series_key || '',
+                        id: f.id || '',
+                        title: f.series_title || f.title || '',
+                        year: f.year ? String(f.year) : '',
+                        poster_url: f.poster_url || '',
+                    }),
+                    makeWatchedButton({
+                        imdb_id: f.imdb_id || '',
+                        series_key: f.series_key || '',
+                        id: f.id || '',
+                    }),
                     f.series_key ? el('button', {
                         type: 'button', className: 'btn btn-vlc', text: t('Episodes'),
                         onClick: () => openSeriesModal(f.series_key),
@@ -374,12 +426,24 @@
             ]);
             const media = el('div', { className: 'hub-featured-media' });
             const heroBg = (f.imdb_id ? `https://images.metahub.space/background/large/${encodeURIComponent(f.imdb_id)}/img` : '') || f.backdrop_url || f.poster_url;
+            let ambient = document.getElementById('scAmbientBg');
+            if (!ambient) {
+                ambient = document.createElement('div');
+                ambient.id = 'scAmbientBg';
+                ambient.setAttribute('aria-hidden', 'true');
+                document.body.prepend(ambient);
+            }
             if (heroBg) {
+                ambient.style.backgroundImage = `url("${heroBg}")`;
                 const heroImg = el('img', { src: heroBg, alt: f.title || '' });
                 heroImg.addEventListener('error', () => {
                     const fallback = f.backdrop_url || f.poster_url;
-                    if (fallback && heroImg.src !== fallback) heroImg.src = fallback;
-                    else heroImg.remove();
+                    if (fallback && heroImg.src !== fallback) {
+                        heroImg.src = fallback;
+                        ambient.style.backgroundImage = `url("${fallback}")`;
+                    } else {
+                        heroImg.remove();
+                    }
                 });
                 media.append(heroImg);
             }
@@ -1698,6 +1762,7 @@
             searchInput.addEventListener('input', () => {
                 clearTimeout(searchTimer);
                 if (currentView === 'catalog') renderCatalog();
+            else if (currentView === 'favorites') renderFavoritesView();
                 else if (currentView === 'discover') searchTimer = setTimeout(loadDiscover, 350);
             });
             searchInput.addEventListener('keydown', e => {
