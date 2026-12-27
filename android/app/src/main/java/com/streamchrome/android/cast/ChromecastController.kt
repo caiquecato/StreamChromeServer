@@ -22,6 +22,13 @@ data class CastRouteInfo(
     val description: String,
 )
 
+data class RemoteTrackInfo(
+    val id: Long,
+    val name: String,
+    val language: String,
+    val selected: Boolean,
+)
+
 class ChromecastDiscoveryHandle(
     private val router: MediaRouter,
     private val callback: MediaRouter.Callback,
@@ -87,15 +94,23 @@ object ChromecastController {
         ChromecastDiscoveryHandle(router, cb)
     }
 
-    suspend fun castToRoute(
+    fun connectedDeviceName(context: Context): String? {
+        return runCatching {
+            val session = CastContext.getSharedInstance(context.applicationContext)
+                .sessionManager.currentCastSession
+            if (session != null && session.isConnected) {
+                session.castDevice?.friendlyName ?: "Chromecast"
+            } else {
+                null
+            }
+        }.getOrNull()
+    }
+
+    fun isConnected(context: Context): Boolean = connectedDeviceName(context) != null
+
+    suspend fun connectToRoute(
         context: Context,
         routeId: String,
-        stream: StreamSource,
-        title: String,
-        subtitle: String,
-        posterUrl: String,
-        subtitleUrl: String?,
-        positionMs: Long,
     ): Result<String> = withContext(Dispatchers.Main) {
         runCatching {
             val appCtx = context.applicationContext
@@ -114,6 +129,62 @@ object ChromecastController {
             }
             val connectedSession = session?.takeIf { it.isConnected }
                 ?: throw IllegalStateException("Tempo esgotado conectando ao Chromecast.")
+            connectedSession.castDevice?.friendlyName ?: targetRoute.name
+        }
+    }
+
+    private fun normalizeLangCode(raw: String?): String {
+        return when (val clean = raw?.trim()?.lowercase().orEmpty()) {
+            "pob", "pt-br", "pt_br", "portuguese (br)" -> "pt"
+            "por", "portuguese" -> "pt"
+            "eng", "english", "en-us" -> "en"
+            "spa", "esp", "spanish", "es-419" -> "es"
+            "fre", "fra", "french" -> "fr"
+            "ger", "deu", "german" -> "de"
+            "ita", "italian" -> "it"
+            "jpn", "jap", "japanese" -> "ja"
+            "kor", "korean" -> "ko"
+            "rus", "russian" -> "ru"
+            else -> clean.substringBefore('-').substringBefore('_')
+        }
+    }
+
+    suspend fun castToRoute(
+        context: Context,
+        routeId: String?,
+        stream: StreamSource,
+        title: String,
+        subtitle: String,
+        posterUrl: String,
+        subtitleUrl: String?,
+        positionMs: Long,
+        preferredAudioLanguage: String? = null,
+        subtitleLanguage: String? = null,
+        subtitleLabel: String? = null,
+    ): Result<String> = withContext(Dispatchers.Main) {
+        runCatching {
+            val appCtx = context.applicationContext
+            val castCtx = CastContext.getSharedInstance(appCtx)
+            var session = castCtx.sessionManager.currentCastSession
+            var deviceName = session?.takeIf { it.isConnected }?.castDevice?.friendlyName
+
+            if (session == null || !session.isConnected || (routeId != null && routeId.isNotBlank())) {
+                val router = MediaRouter.getInstance(appCtx)
+                if (!routeId.isNullOrBlank()) {
+                    val targetRoute = router.routes.firstOrNull { it.id == routeId }
+                        ?: throw IllegalStateException("Dispositivo Chromecast não encontrado.")
+                    router.selectRoute(targetRoute)
+                    deviceName = targetRoute.name
+                }
+                val deadline = System.currentTimeMillis() + 8000L
+                while ((session == null || !session.isConnected) && System.currentTimeMillis() < deadline) {
+                    delay(250L)
+                    session = castCtx.sessionManager.currentCastSession
+                }
+            }
+            val connectedSession = session?.takeIf { it.isConnected }
+                ?: throw IllegalStateException("Tempo esgotado conectando ao Chromecast.")
+            val resolvedName = connectedSession.castDevice?.friendlyName ?: deviceName ?: "Chromecast"
 
             val remoteClient = connectedSession.remoteMediaClient
                 ?: throw IllegalStateException("Chromecast sem cliente de mídia ativo.")
@@ -136,11 +207,11 @@ object ChromecastController {
                             "application/x-subrip"
                         }
                         val track = MediaTrack.Builder(1L, MediaTrack.TYPE_TEXT)
-                            .setName("Legenda")
+                            .setName(subtitleLabel?.takeIf { it.isNotBlank() } ?: "Legenda")
                             .setSubtype(MediaTrack.SUBTYPE_SUBTITLES)
                             .setContentId(subtitleUrl)
                             .setContentType(subMime)
-                            .setLanguage("pt-BR")
+                            .setLanguage(subtitleLanguage?.takeIf { it.isNotBlank() } ?: "pt-BR")
                             .build()
                         setMediaTracks(listOf(track))
                     }
@@ -159,7 +230,79 @@ object ChromecastController {
                 .build()
 
             remoteClient.load(loadRequest)
-            targetRoute.name
+
+            // Wait briefly for receiver to expose embedded tracks and apply preferred audio language.
+            val targetAudioLang = normalizeLangCode(preferredAudioLanguage)
+            if (targetAudioLang.isNotEmpty() && targetAudioLang != "und") {
+                val trackDeadline = System.currentTimeMillis() + 5000L
+                while (System.currentTimeMillis() < trackDeadline) {
+                    val tracks = remoteClient.mediaInfo?.mediaTracks.orEmpty()
+                    val audioTracks = tracks.filter { it.type == MediaTrack.TYPE_AUDIO }
+                    if (audioTracks.isNotEmpty()) {
+                        val matched = audioTracks.firstOrNull {
+                            normalizeLangCode(it.language) == targetAudioLang ||
+                                (it.name ?: "").contains(targetAudioLang, ignoreCase = true)
+                        }
+                        if (matched != null) {
+                            val active = remoteClient.mediaStatus?.activeTrackIds?.toMutableSet() ?: mutableSetOf()
+                            val audioIds = audioTracks.map { it.id }.toSet()
+                            active.removeAll(audioIds)
+                            active.add(matched.id)
+                            if (!subtitleUrl.isNullOrBlank()) active.add(1L)
+                            remoteClient.setActiveMediaTracks(active.toLongArray())
+                        }
+                        break
+                    }
+                    delay(350L)
+                }
+            }
+
+            resolvedName
+        }
+    }
+
+    suspend fun getRemoteTracks(
+        context: Context,
+        trackType: Int,
+    ): List<RemoteTrackInfo> = withContext(Dispatchers.Main) {
+        runCatching {
+            val client = CastContext.getSharedInstance(context.applicationContext)
+                .sessionManager.currentCastSession?.remoteMediaClient ?: return@runCatching emptyList()
+            val activeIds = client.mediaStatus?.activeTrackIds?.toSet().orEmpty()
+            val tracks = client.mediaInfo?.mediaTracks.orEmpty()
+            tracks.filter { it.type == trackType }.map { track ->
+                val lang = track.language.orEmpty()
+                val label = track.name?.takeIf { it.isNotBlank() }
+                    ?: lang.takeIf { it.isNotBlank() }
+                    ?: "Track ${track.id}"
+                RemoteTrackInfo(
+                    id = track.id,
+                    name = label,
+                    language = lang,
+                    selected = track.id in activeIds,
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun setRemoteTrack(
+        context: Context,
+        trackType: Int,
+        trackId: Long?,
+    ): Result<Unit> = withContext(Dispatchers.Main) {
+        runCatching {
+            val client = CastContext.getSharedInstance(context.applicationContext)
+                .sessionManager.currentCastSession?.remoteMediaClient
+                ?: throw IllegalStateException("Nenhum dispositivo Chromecast conectado.")
+            val tracks = client.mediaInfo?.mediaTracks.orEmpty()
+            val sameTypeIds = tracks.filter { it.type == trackType }.map { it.id }.toSet()
+            val nextIds = client.mediaStatus?.activeTrackIds?.toMutableSet() ?: mutableSetOf()
+            nextIds.removeAll(sameTypeIds)
+            if (trackId != null) {
+                nextIds.add(trackId)
+            }
+            client.setActiveMediaTracks(nextIds.toLongArray())
+            Unit
         }
     }
 

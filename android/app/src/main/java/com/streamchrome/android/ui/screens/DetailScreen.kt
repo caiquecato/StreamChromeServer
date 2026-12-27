@@ -23,11 +23,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
@@ -39,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +68,7 @@ import com.streamchrome.android.data.MediaMeta
 import com.streamchrome.android.data.Parsers
 import com.streamchrome.android.data.StreamSource
 import com.streamchrome.android.data.WatchProgress
+import com.streamchrome.android.ui.ConnectedCastTarget
 import com.streamchrome.android.ui.DetailUiState
 import com.streamchrome.android.ui.components.BadgePill
 import com.streamchrome.android.ui.components.CastDialog
@@ -79,6 +83,8 @@ fun DetailScreen(
     appLanguage: AppLanguage,
     addons: List<AddonConfig>,
     watchProgressList: List<WatchProgress>,
+    connectedCast: ConnectedCastTarget? = null,
+    onCastTargetChange: (ConnectedCastTarget?) -> Unit = {},
     onBack: () -> Unit,
     onSelectSeason: (Int) -> Unit,
     onSelectEpisode: (EpisodeItem) -> Unit,
@@ -90,7 +96,8 @@ fun DetailScreen(
     val strings = LocalStrings.current
     val isTv = isTvDevice(LocalContext.current)
     val horizontalPad = if (isTv) 36.dp else 16.dp
-    var castTargetStream by remember { mutableStateOf<StreamSource?>(null) }
+    var showAppCastDialog by remember { mutableStateOf(false) }
+    var pendingCastStream by remember { mutableStateOf<StreamSource?>(null) }
     var selectedResolution by remember(state.streams) { mutableStateOf("") }
     var selectedLang by remember(state.streams) { mutableStateOf("") }
     var showLangFilterDialog by remember { mutableStateOf(false) }
@@ -164,6 +171,8 @@ fun DetailScreen(
                             appLanguage = appLanguage,
                             isTv = isTv,
                             horizontalPad = horizontalPad,
+                            connectedCast = connectedCast,
+                            onOpenCast = { showAppCastDialog = true },
                             onBack = onBack,
                         )
                     }
@@ -203,6 +212,13 @@ fun DetailScreen(
                     if (meta.kind == "series" && meta.seasons.isNotEmpty()) {
                         val episodes = meta.seasons.firstOrNull { it.season == state.selectedSeason }?.episodes.orEmpty()
                         item {
+                            val seasonListState = rememberLazyListState()
+                            LaunchedEffect(state.selectedSeason, meta.seasons) {
+                                val targetIdx = meta.seasons.indexOfFirst { it.season == state.selectedSeason }
+                                if (targetIdx >= 0) {
+                                    seasonListState.animateScrollToItem(targetIdx)
+                                }
+                            }
                             Column(
                                 modifier = Modifier.padding(horizontal = horizontalPad),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -213,7 +229,10 @@ fun DetailScreen(
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LazyRow(
+                                    state = seasonListState,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
                                     items(meta.seasons, key = { it.season }) { seasonGroup ->
                                         FocusableChip(
                                             label = if (seasonGroup.season == 0) {
@@ -460,8 +479,13 @@ fun DetailScreen(
                                 StreamSourceRow(
                                     stream = stream,
                                     appLanguage = appLanguage,
-                                    onClick = { onPlayStream(stream) },
-                                    onCast = { castTargetStream = stream },
+                                    onClick = {
+                                        if (connectedCast != null) {
+                                            pendingCastStream = stream
+                                        } else {
+                                            onPlayStream(stream)
+                                        }
+                                    },
                                     modifier = Modifier.padding(horizontal = horizontalPad),
                                 )
                             }
@@ -485,22 +509,34 @@ fun DetailScreen(
         )
     }
 
-    val activeCastStream = castTargetStream
+    val activeCastStream = pendingCastStream
     val meta = state.meta
-    if (activeCastStream != null && meta != null) {
-        val subtitleLabel = if (meta.kind == "series" && state.selectedEpisode != null) {
+    if (showAppCastDialog || activeCastStream != null) {
+        val subtitleLabel = if (meta != null && meta.kind == "series" && state.selectedEpisode != null) {
             "S%02dE%02d · %s".format(state.selectedEpisode.season, state.selectedEpisode.episode, state.selectedEpisode.title)
         } else {
-            meta.year
+            meta?.year.orEmpty()
         }
+        val defaultSub = if (activeCastStream != null) {
+            state.subtitles.firstOrNull { it.lang.equals(appLanguage.code, ignoreCase = true) }
+                ?: state.subtitles.firstOrNull()
+        } else null
         CastDialog(
             stream = activeCastStream,
-            title = meta.title,
+            title = meta?.title.orEmpty(),
             subtitle = subtitleLabel,
-            posterUrl = meta.poster,
-            subtitleUrl = state.subtitles.firstOrNull()?.url,
+            posterUrl = meta?.poster.orEmpty(),
+            subtitleUrl = defaultSub?.url,
+            subtitleLanguage = defaultSub?.lang,
+            subtitleLabel = defaultSub?.label,
+            preferredAudioLanguage = appLanguage.code,
             positionMs = 0L,
-            onDismiss = { castTargetStream = null },
+            connectedTarget = connectedCast,
+            onTargetConnected = onCastTargetChange,
+            onDismiss = {
+                showAppCastDialog = false
+                pendingCastStream = null
+            },
         )
     }
 }
@@ -511,6 +547,8 @@ private fun DetailHeroSection(
     appLanguage: AppLanguage,
     isTv: Boolean,
     horizontalPad: Dp,
+    connectedCast: ConnectedCastTarget? = null,
+    onOpenCast: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val palette = LocalAppPalette.current
@@ -551,23 +589,44 @@ private fun DetailHeroSection(
                 .padding(horizontal = horizontalPad, vertical = if (isTv) 20.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            FocusableCard(
-                onClick = onBack,
-                cornerRadius = 999.dp,
-                containerColor = palette.surface.copy(alpha = 0.85f),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                FocusableCard(
+                    onClick = onBack,
+                    cornerRadius = 999.dp,
+                    containerColor = palette.surface.copy(alpha = 0.85f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = strings.back,
+                            tint = palette.textPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(strings.back, color = palette.textPrimary, fontSize = 13.sp)
+                    }
+                }
+
+                FocusableCard(
+                    onClick = onOpenCast,
+                    cornerRadius = 999.dp,
+                    containerColor = if (connectedCast != null) palette.accent.copy(alpha = 0.22f) else palette.surface.copy(alpha = 0.85f),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = strings.back,
-                        tint = palette.textPrimary,
-                        modifier = Modifier.size(18.dp),
+                        imageVector = if (connectedCast != null) Icons.Default.CastConnected else Icons.Default.Cast,
+                        contentDescription = strings.castToTv,
+                        tint = if (connectedCast != null) palette.accent else palette.textPrimary,
+                        modifier = Modifier
+                            .padding(10.dp)
+                            .size(20.dp),
                     )
-                    Text(strings.back, color = palette.textPrimary, fontSize = 13.sp)
                 }
             }
 
@@ -750,7 +809,6 @@ private fun StreamSourceRow(
     stream: StreamSource,
     appLanguage: AppLanguage,
     onClick: () -> Unit,
-    onCast: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalAppPalette.current
@@ -867,29 +925,6 @@ private fun StreamSourceRow(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                }
-            }
-        }
-
-        if (stream.isPlayable) {
-            FocusableCard(
-                onClick = onCast,
-                containerColor = palette.card,
-                cornerRadius = 12.dp,
-                modifier = Modifier
-                    .width(52.dp)
-                    .fillMaxHeight(),
-            ) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Cast,
-                        contentDescription = strings.castToTv,
-                        tint = palette.textPrimary,
-                        modifier = Modifier.size(21.dp),
-                    )
                 }
             }
         }

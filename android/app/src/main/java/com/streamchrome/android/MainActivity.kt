@@ -37,6 +37,8 @@ class MainActivity : ComponentActivity() {
                 val settingsState by vm.settingsState.collectAsState()
                 val updateState by vm.updateState.collectAsState()
                 val activePlayback by vm.activePlayback.collectAsState()
+                val castTarget by vm.castTarget.collectAsState()
+                val isLoadingNextEpisode by vm.isLoadingNextEpisode.collectAsState()
 
                 NavHost(
                     navController = navController,
@@ -48,6 +50,8 @@ class MainActivity : ComponentActivity() {
                             preferences = preferences,
                             addons = addons,
                             continueWatching = progressList,
+                            connectedCast = castTarget,
+                            onCastTargetChange = vm::setCastTarget,
                             onSelectKind = vm::selectKind,
                             onSelectCatalog = vm::selectCatalog,
                             onSelectGenre = vm::selectGenre,
@@ -87,6 +91,8 @@ class MainActivity : ComponentActivity() {
                             appLanguage = preferences.language,
                             addons = addons,
                             watchProgressList = progressList,
+                            connectedCast = castTarget,
+                            onCastTargetChange = vm::setCastTarget,
                             onBack = { navController.popBackStack() },
                             onSelectSeason = vm::selectSeason,
                             onSelectEpisode = vm::selectEpisode,
@@ -105,6 +111,10 @@ class MainActivity : ComponentActivity() {
                             playback = activePlayback,
                             appLanguage = preferences.language,
                             seekStepSec = preferences.seekStepSec,
+                            connectedTarget = castTarget,
+                            onTargetConnected = vm::setCastTarget,
+                            isLoadingNextEpisode = isLoadingNextEpisode,
+                            onNextEpisode = vm::playNextEpisode,
                             onSaveProgress = vm::savePlaybackProgress,
                             onBack = { navController.popBackStack() },
                         )

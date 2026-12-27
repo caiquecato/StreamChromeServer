@@ -3,6 +3,7 @@ package com.streamchrome.android.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.streamchrome.android.cast.DlnaDevice
 import com.streamchrome.android.data.AddonConfig
 import com.streamchrome.android.data.AppLanguage
 import com.streamchrome.android.data.AppPreferences
@@ -70,6 +71,13 @@ data class UpdateUiState(
     val downloadedApkPath: String? = null,
 )
 
+data class ConnectedCastTarget(
+    val name: String,
+    val isChromecast: Boolean,
+    val routeId: String? = null,
+    val dlnaDevice: DlnaDevice? = null,
+)
+
 data class PlaybackLaunchRequest(
     val videoId: String,
     val imdbId: String,
@@ -80,6 +88,7 @@ data class PlaybackLaunchRequest(
     val stream: StreamSource,
     val subtitles: List<SubtitleItem>,
     val resumePositionMs: Long,
+    val nextEpisode: EpisodeItem? = null,
 )
 
 class StreamChromeViewModel(application: Application) : AndroidViewModel(application) {
@@ -112,9 +121,16 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
     private val _activePlayback = MutableStateFlow<PlaybackLaunchRequest?>(null)
     val activePlayback: StateFlow<PlaybackLaunchRequest?> = _activePlayback.asStateFlow()
 
+    private val _castTarget = MutableStateFlow<ConnectedCastTarget?>(null)
+    val castTarget: StateFlow<ConnectedCastTarget?> = _castTarget.asStateFlow()
+
+    private val _isLoadingNextEpisode = MutableStateFlow(false)
+    val isLoadingNextEpisode: StateFlow<Boolean> = _isLoadingNextEpisode.asStateFlow()
+
     private var homeJob: Job? = null
     private var detailJob: Job? = null
     private var streamsJob: Job? = null
+    private var nextEpJob: Job? = null
 
     init {
         loadHome()
@@ -129,13 +145,17 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
         storage.savePreferences(next)
     }
 
+    fun setCastTarget(target: ConnectedCastTarget?) {
+        _castTarget.value = target
+    }
+
     fun setLanguage(language: AppLanguage) {
         val prev = _preferences.value.language
         if (prev == language) return
         updatePrefs { it.copy(language = language) }
         val activeMeta = _detailState.value.meta
         if (activeMeta != null) {
-            loadDetail(activeMeta.kind, activeMeta.imdbId, _detailState.value.selectedEpisode?.id)
+            loadDetail(activeMeta.kind, activeMeta.imdbId, _detailState.value.selectedEpisode?.id, forceReload = true)
         }
     }
 
@@ -147,7 +167,7 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
         updatePrefs { it.copy(translateSynopses = enabled) }
         val activeMeta = _detailState.value.meta
         if (activeMeta != null) {
-            loadDetail(activeMeta.kind, activeMeta.imdbId, _detailState.value.selectedEpisode?.id)
+            loadDetail(activeMeta.kind, activeMeta.imdbId, _detailState.value.selectedEpisode?.id, forceReload = true)
         }
     }
 
@@ -223,7 +243,24 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun loadDetail(kind: String, imdbId: String, preferredVideoId: String? = null) {
+    fun loadDetail(kind: String, imdbId: String, preferredVideoId: String? = null, forceReload: Boolean = false) {
+        val existingMeta = _detailState.value.meta
+        if (!forceReload && existingMeta != null && existingMeta.kind == kind && existingMeta.imdbId == imdbId) {
+            // Preserve selected season, episode, and loaded streams when returning from the player.
+            if (!preferredVideoId.isNullOrBlank() &&
+                existingMeta.kind == "series" &&
+                _detailState.value.selectedEpisode?.id != preferredVideoId
+            ) {
+                val matchedEp = existingMeta.seasons.asSequence()
+                    .flatMap { it.episodes.asSequence() }
+                    .firstOrNull { it.id == preferredVideoId }
+                if (matchedEp != null) {
+                    _detailState.update { it.copy(selectedSeason = matchedEp.season, selectedEpisode = matchedEp) }
+                    loadStreamsForVideoId("series", matchedEp.id)
+                }
+            }
+            return
+        }
         detailJob?.cancel()
         streamsJob?.cancel()
         _detailState.value = DetailUiState(isLoading = true)
@@ -356,6 +393,16 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun findNextEpisode(meta: MediaMeta?, currentVideoId: String?): EpisodeItem? {
+        if (meta == null || meta.kind != "series" || currentVideoId.isNullOrBlank()) return null
+        val ordered = meta.seasons
+            .filter { it.season >= 1 }
+            .sortedBy { it.season }
+            .flatMap { season -> season.episodes.sortedBy { it.episode } }
+        val idx = ordered.indexOfFirst { it.id == currentVideoId }
+        return if (idx >= 0 && idx + 1 < ordered.size) ordered[idx + 1] else null
+    }
+
     fun preparePlayback(stream: StreamSource): Boolean {
         if (!stream.isPlayable) return false
         val detail = _detailState.value
@@ -372,6 +419,7 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
         } else {
             0L
         }
+        val nextEp = if (ep != null) findNextEpisode(meta, ep.id) else null
         _activePlayback.value = PlaybackLaunchRequest(
             videoId = videoId,
             imdbId = meta.imdbId,
@@ -382,8 +430,76 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
             stream = stream,
             subtitles = detail.subtitles,
             resumePositionMs = resumeMs,
+            nextEpisode = nextEp,
         )
         return true
+    }
+
+    fun playNextEpisode() {
+        val current = _activePlayback.value ?: return
+        val nextEp = current.nextEpisode ?: return
+        val meta = _detailState.value.meta ?: return
+        if (_isLoadingNextEpisode.value) return
+        val configuredAddons = _addons.value
+        if (configuredAddons.isEmpty()) return
+
+        val preferredLang = _preferences.value.language.code
+        nextEpJob?.cancel()
+        nextEpJob = viewModelScope.launch {
+            _isLoadingNextEpisode.value = true
+            try {
+                val streamsDeferred = async {
+                    StremioRepository.fetchStreamsDetailed(configuredAddons, "series", nextEp.id, preferredLang)
+                }
+                val subsDeferred = async {
+                    StremioRepository.fetchSubtitles(configuredAddons, "series", nextEp.id)
+                }
+                val result = streamsDeferred.await()
+                val subs = subsDeferred.await()
+                val playable = result.streams.filter { it.isPlayable }
+                val chosen = playable.firstOrNull {
+                    it.isCached && it.resolution == current.stream.resolution && it.addonName == current.stream.addonName
+                } ?: playable.firstOrNull {
+                    it.isCached && it.resolution == current.stream.resolution
+                } ?: playable.firstOrNull {
+                    it.isCached
+                } ?: playable.firstOrNull()
+
+                if (chosen != null) {
+                    _detailState.update {
+                        it.copy(
+                            selectedSeason = nextEp.season,
+                            selectedEpisode = nextEp,
+                            streams = result.streams,
+                            subtitles = subs,
+                            streamsLoading = false,
+                            streamsError = null,
+                        )
+                    }
+                    val resumeMs = if (_preferences.value.autoResume) {
+                        storage.getProgress(nextEp.id)?.positionMs ?: 0L
+                    } else {
+                        0L
+                    }
+                    _activePlayback.value = PlaybackLaunchRequest(
+                        videoId = nextEp.id,
+                        imdbId = meta.imdbId,
+                        kind = "series",
+                        title = meta.title,
+                        subtitle = "S%02dE%02d · %s".format(nextEp.season, nextEp.episode, nextEp.title),
+                        poster = meta.poster,
+                        stream = chosen,
+                        subtitles = subs,
+                        resumePositionMs = resumeMs,
+                        nextEpisode = findNextEpisode(meta, nextEp.id),
+                    )
+                }
+            } catch (_: Exception) {
+                // Keep current playback open on transient fetch failure.
+            } finally {
+                _isLoadingNextEpisode.value = false
+            }
+        }
     }
 
     fun savePlaybackProgress(positionMs: Long, durationMs: Long) {

@@ -30,6 +30,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
@@ -71,8 +73,10 @@ import com.streamchrome.android.data.AppStrings
 import com.streamchrome.android.data.MediaItem
 import com.streamchrome.android.data.PosterDensity
 import com.streamchrome.android.data.WatchProgress
+import com.streamchrome.android.ui.ConnectedCastTarget
 import com.streamchrome.android.ui.HomeUiState
 import com.streamchrome.android.ui.components.BadgePill
+import com.streamchrome.android.ui.components.CastDialog
 import com.streamchrome.android.ui.components.FocusableCard
 import com.streamchrome.android.ui.components.FocusableChip
 import com.streamchrome.android.ui.components.SegmentedToggle
@@ -90,6 +94,8 @@ fun HomeScreen(
     preferences: AppPreferences,
     addons: List<AddonConfig>,
     continueWatching: List<WatchProgress>,
+    connectedCast: ConnectedCastTarget? = null,
+    onCastTargetChange: (ConnectedCastTarget?) -> Unit = {},
     onSelectKind: (String) -> Unit,
     onSelectCatalog: (String) -> Unit,
     onSelectGenre: (String) -> Unit,
@@ -114,6 +120,7 @@ fun HomeScreen(
     }
 
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    var showCastDialog by rememberSaveable { mutableStateOf(false) }
     val showSearchField = isWide || searchExpanded || state.searchInput.isNotEmpty() || state.appliedSearch.isNotEmpty()
 
     LazyVerticalGrid(
@@ -148,6 +155,8 @@ fun HomeScreen(
                     searchExpanded = false
                     onSearchClear()
                 },
+                connectedCast = connectedCast,
+                onOpenCast = { showCastDialog = true },
                 onOpenSettings = onOpenSettings,
             )
         }
@@ -354,6 +363,14 @@ fun HomeScreen(
             }
         }
     }
+
+    if (showCastDialog) {
+        CastDialog(
+            connectedTarget = connectedCast,
+            onTargetConnected = onCastTargetChange,
+            onDismiss = { showCastDialog = false },
+        )
+    }
 }
 
 @Composable
@@ -368,6 +385,8 @@ private fun HomeTopBar(
     onSearchInputChange: (String) -> Unit,
     onSearchSubmit: () -> Unit,
     onSearchClear: () -> Unit,
+    connectedCast: ConnectedCastTarget? = null,
+    onOpenCast: () -> Unit = {},
     onOpenSettings: () -> Unit,
 ) {
     val palette = LocalAppPalette.current
@@ -447,6 +466,21 @@ private fun HomeTopBar(
                             .size(20.dp),
                     )
                 }
+            }
+
+            FocusableCard(
+                onClick = onOpenCast,
+                cornerRadius = 999.dp,
+                containerColor = if (connectedCast != null) palette.accent.copy(alpha = 0.2f) else palette.surface,
+            ) {
+                Icon(
+                    imageVector = if (connectedCast != null) Icons.Default.CastConnected else Icons.Default.Cast,
+                    contentDescription = strings.castToTv,
+                    tint = if (connectedCast != null) palette.accent else palette.textPrimary,
+                    modifier = Modifier
+                        .padding(10.dp)
+                        .size(20.dp),
+                )
             }
 
             FocusableCard(

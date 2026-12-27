@@ -129,6 +129,13 @@ data class LocalizedStrings(
     val clearFilters: String,
     val ptBrLabel: String,
     val portugueseBrInline: String,
+    val nextEpisode: String,
+    val loadingNextEpisode: String,
+    val connectedToTv: (String) -> String,
+    val disconnectTv: String,
+    val tvAudioTracks: String,
+    val tvSubtitleTracks: String,
+    val dlnaNoTrackSwitchHint: String,
 )
 
 object AppStrings {
@@ -260,6 +267,13 @@ object AppStrings {
         clearFilters = "Clear filters",
         ptBrLabel = "Portuguese (BR)",
         portugueseBrInline = "Portuguese (BR)",
+        nextEpisode = "Next ep.",
+        loadingNextEpisode = "Loading next episode...",
+        connectedToTv = { dev -> "Connected to $dev" },
+        disconnectTv = "Disconnect",
+        tvAudioTracks = "TV audio",
+        tvSubtitleTracks = "TV subtitles",
+        dlnaNoTrackSwitchHint = "DLNA does not support remote audio/subtitle track switching. Use Chromecast or Web Video Caster for multi-audio control.",
     )
 
     private val pt = LocalizedStrings(
@@ -389,6 +403,13 @@ object AppStrings {
         clearFilters = "Limpar filtros",
         ptBrLabel = "Português (BR)",
         portugueseBrInline = "Português (BR)",
+        nextEpisode = "Próx. ep.",
+        loadingNextEpisode = "Carregando próximo episódio...",
+        connectedToTv = { dev -> "Conectado em $dev" },
+        disconnectTv = "Desconectar",
+        tvAudioTracks = "Áudio na TV",
+        tvSubtitleTracks = "Legendas na TV",
+        dlnaNoTrackSwitchHint = "DLNA não permite trocar áudio/legenda remotamente. Use Chromecast ou Web Video Caster para escolher as faixas.",
     )
 
     private val es = LocalizedStrings(
@@ -518,6 +539,13 @@ object AppStrings {
         clearFilters = "Limpiar filtros",
         ptBrLabel = "Portugués (BR)",
         portugueseBrInline = "Portugués (BR)",
+        nextEpisode = "Sig. ep.",
+        loadingNextEpisode = "Cargando siguiente episodio...",
+        connectedToTv = { dev -> "Conectado a $dev" },
+        disconnectTv = "Desconectar",
+        tvAudioTracks = "Audio en TV",
+        tvSubtitleTracks = "Subtítulos en TV",
+        dlnaNoTrackSwitchHint = "DLNA no permite cambiar audio/subtítulos remotamente. Usa Chromecast o Web Video Caster.",
     )
 
     fun forLang(lang: AppLanguage): LocalizedStrings = when (lang) {

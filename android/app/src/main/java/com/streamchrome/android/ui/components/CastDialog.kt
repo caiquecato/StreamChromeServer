@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.google.android.gms.cast.MediaTrack
 import com.streamchrome.android.cast.CastRouteInfo
 import com.streamchrome.android.cast.ChromecastController
 import com.streamchrome.android.cast.ChromecastDiscoveryHandle
@@ -52,19 +53,26 @@ import com.streamchrome.android.cast.DlnaController
 import com.streamchrome.android.cast.DlnaDevice
 import com.streamchrome.android.cast.DlnaParsers
 import com.streamchrome.android.cast.ExternalCastHelper
+import com.streamchrome.android.cast.RemoteTrackInfo
 import com.streamchrome.android.data.StreamSource
+import com.streamchrome.android.ui.ConnectedCastTarget
 import com.streamchrome.android.ui.theme.LocalAppPalette
 import com.streamchrome.android.ui.theme.LocalStrings
 import kotlinx.coroutines.launch
 
 @Composable
 fun CastDialog(
-    stream: StreamSource,
-    title: String,
-    subtitle: String,
-    posterUrl: String,
-    subtitleUrl: String?,
+    stream: StreamSource? = null,
+    title: String = "",
+    subtitle: String = "",
+    posterUrl: String = "",
+    subtitleUrl: String? = null,
+    subtitleLanguage: String? = null,
+    subtitleLabel: String? = null,
+    preferredAudioLanguage: String? = null,
     positionMs: Long = 0L,
+    connectedTarget: ConnectedCastTarget? = null,
+    onTargetConnected: (ConnectedCastTarget?) -> Unit = {},
     onCastStarted: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
@@ -81,14 +89,36 @@ fun CastDialog(
     var dlnaDevices by remember { mutableStateOf<List<DlnaDevice>>(emptyList()) }
     var discoveryHandle by remember { mutableStateOf<ChromecastDiscoveryHandle?>(null) }
 
-    var activeDeviceLabel by remember { mutableStateOf<String?>(null) }
-    var activeDlnaDevice by remember { mutableStateOf<DlnaDevice?>(null) }
+    var activeDeviceLabel by remember(connectedTarget) {
+        mutableStateOf(
+            connectedTarget?.let {
+                "${it.name} (${if (it.isChromecast) "Chromecast" else "DLNA"})"
+            }
+        )
+    }
+    var activeDlnaDevice by remember(connectedTarget) { mutableStateOf(connectedTarget?.dlnaDevice) }
+    var activeIsChromecast by remember(connectedTarget) { mutableStateOf(connectedTarget?.isChromecast == true) }
     var dlnaPaused by remember { mutableStateOf(false) }
+
+    var remoteAudioTracks by remember { mutableStateOf<List<RemoteTrackInfo>>(emptyList()) }
+    var remoteTextTracks by remember { mutableStateOf<List<RemoteTrackInfo>>(emptyList()) }
+    var showRemoteAudioPicker by remember { mutableStateOf(false) }
+    var showRemoteTextPicker by remember { mutableStateOf(false) }
 
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
 
     val wvcInstalled = remember(context) { ExternalCastHelper.isWebVideoCasterInstalled(context) }
+
+    LaunchedEffect(activeDeviceLabel, activeIsChromecast) {
+        if (activeDeviceLabel == null && ChromecastController.isConnected(context)) {
+            val ccName = ChromecastController.connectedDeviceName(context) ?: "Chromecast"
+            activeIsChromecast = true
+            activeDlnaDevice = null
+            activeDeviceLabel = "$ccName (Chromecast)"
+            onTargetConnected(ConnectedCastTarget(name = ccName, isChromecast = true))
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -156,48 +186,50 @@ fun CastDialog(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FocusableCard(
-                            onClick = {
-                                scope.launch {
-                                    val dlna = activeDlnaDevice
-                                    if (dlna != null) {
-                                        runCatching {
-                                            if (dlnaPaused) {
-                                                DlnaController.play(
-                                                    dlna,
-                                                    stream.url,
-                                                    title,
-                                                    DlnaParsers.inferVideoMimeType(stream.url, stream.filename),
-                                                )
-                                            } else {
-                                                DlnaController.pause(dlna)
+                        if (stream != null || activeIsChromecast) {
+                            FocusableCard(
+                                onClick = {
+                                    scope.launch {
+                                        val dlna = activeDlnaDevice
+                                        if (dlna != null && stream != null) {
+                                            runCatching {
+                                                if (dlnaPaused) {
+                                                    DlnaController.play(
+                                                        dlna,
+                                                        stream.url,
+                                                        title,
+                                                        DlnaParsers.inferVideoMimeType(stream.url, stream.filename),
+                                                    )
+                                                } else {
+                                                    DlnaController.pause(dlna)
+                                                }
+                                                dlnaPaused = !dlnaPaused
                                             }
-                                            dlnaPaused = !dlnaPaused
+                                        } else {
+                                            ChromecastController.togglePause(context)
                                         }
-                                    } else {
-                                        ChromecastController.togglePause(context)
                                     }
-                                }
-                            },
-                            containerColor = palette.surface,
-                            cornerRadius = 8.dp,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                },
+                                containerColor = palette.surface,
+                                cornerRadius = 8.dp,
                             ) {
-                                Icon(
-                                    imageVector = if (dlnaPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                                    contentDescription = strings.pause,
-                                    tint = palette.textPrimary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = if (dlnaPaused) strings.resume else strings.pause,
-                                    color = palette.textPrimary,
-                                    fontSize = 12.sp,
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (dlnaPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                        contentDescription = strings.pause,
+                                        tint = palette.textPrimary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = if (dlnaPaused) strings.resume else strings.pause,
+                                        color = palette.textPrimary,
+                                        fontSize = 12.sp,
+                                    )
+                                }
                             }
                         }
 
@@ -211,8 +243,10 @@ fun CastDialog(
                                         ChromecastController.stopCasting(context)
                                     }
                                     activeDlnaDevice = null
+                                    activeIsChromecast = false
                                     activeDeviceLabel = null
                                     dlnaPaused = false
+                                    onTargetConnected(null)
                                     statusMessage = strings.castEnded
                                     isError = false
                                 }
@@ -231,9 +265,54 @@ fun CastDialog(
                                     tint = palette.danger,
                                     modifier = Modifier.size(16.dp),
                                 )
-                                Text(strings.stop, color = palette.danger, fontSize = 12.sp)
+                                Text(strings.disconnectTv, color = palette.danger, fontSize = 12.sp)
                             }
                         }
+                    }
+
+                    if (activeIsChromecast) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FocusableCard(
+                                onClick = {
+                                    scope.launch {
+                                        remoteAudioTracks = ChromecastController.getRemoteTracks(context, MediaTrack.TYPE_AUDIO)
+                                        showRemoteAudioPicker = true
+                                    }
+                                },
+                                containerColor = palette.surface,
+                                cornerRadius = 8.dp,
+                            ) {
+                                Text(
+                                    text = strings.tvAudioTracks,
+                                    color = palette.textPrimary,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                )
+                            }
+                            FocusableCard(
+                                onClick = {
+                                    scope.launch {
+                                        remoteTextTracks = ChromecastController.getRemoteTracks(context, MediaTrack.TYPE_TEXT)
+                                        showRemoteTextPicker = true
+                                    }
+                                },
+                                containerColor = palette.surface,
+                                cornerRadius = 8.dp,
+                            ) {
+                                Text(
+                                    text = strings.tvSubtitleTracks,
+                                    color = palette.textPrimary,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                )
+                            }
+                        }
+                    } else if (activeDlnaDevice != null) {
+                        Text(
+                            text = strings.dlnaNoTrackSwitchHint,
+                            color = palette.textMuted,
+                            fontSize = 11.sp,
+                        )
                     }
                 }
             }
@@ -273,22 +352,31 @@ fun CastDialog(
                                     isBusy = true
                                     isError = false
                                     statusMessage = strings.connectingTo(route.name)
-                                    val res = ChromecastController.castToRoute(
-                                        context = context,
-                                        routeId = route.id,
-                                        stream = stream,
-                                        title = title,
-                                        subtitle = subtitle,
-                                        posterUrl = posterUrl,
-                                        subtitleUrl = subtitleUrl,
-                                        positionMs = positionMs,
-                                    )
+                                    val res = if (stream != null) {
+                                        ChromecastController.castToRoute(
+                                            context = context,
+                                            routeId = route.id,
+                                            stream = stream,
+                                            title = title,
+                                            subtitle = subtitle,
+                                            posterUrl = posterUrl,
+                                            subtitleUrl = subtitleUrl,
+                                            positionMs = positionMs,
+                                            preferredAudioLanguage = preferredAudioLanguage,
+                                            subtitleLanguage = subtitleLanguage,
+                                            subtitleLabel = subtitleLabel,
+                                        )
+                                    } else {
+                                        ChromecastController.connectToRoute(context, route.id)
+                                    }
                                     isBusy = false
                                     res.onSuccess { devName ->
                                         activeDlnaDevice = null
+                                        activeIsChromecast = true
                                         activeDeviceLabel = "$devName (Chromecast)"
                                         statusMessage = null
-                                        onCastStarted()
+                                        onTargetConnected(ConnectedCastTarget(name = devName, isChromecast = true, routeId = route.id))
+                                        if (stream != null) onCastStarted()
                                     }.onFailure { err ->
                                         isError = true
                                         statusMessage = err.message ?: strings.castConnectFailed
@@ -324,21 +412,27 @@ fun CastDialog(
                                     isBusy = true
                                     isError = false
                                     statusMessage = strings.sendingTo(device.name)
-                                    val res = runCatching {
-                                        DlnaController.play(
-                                            device = device,
-                                            streamUrl = stream.url,
-                                            title = title,
-                                            mimeType = DlnaParsers.inferVideoMimeType(stream.url, stream.filename),
-                                        )
+                                    val res = if (stream != null) {
+                                        runCatching {
+                                            DlnaController.play(
+                                                device = device,
+                                                streamUrl = stream.url,
+                                                title = title,
+                                                mimeType = DlnaParsers.inferVideoMimeType(stream.url, stream.filename),
+                                            )
+                                        }
+                                    } else {
+                                        Result.success(Unit)
                                     }
                                     isBusy = false
                                     res.onSuccess {
                                         activeDlnaDevice = device
+                                        activeIsChromecast = false
                                         activeDeviceLabel = "${device.name} (DLNA)"
                                         dlnaPaused = false
                                         statusMessage = null
-                                        onCastStarted()
+                                        onTargetConnected(ConnectedCastTarget(name = device.name, isChromecast = false, dlnaDevice = device))
+                                        if (stream != null) onCastStarted()
                                     }.onFailure { err ->
                                         isError = true
                                         statusMessage = err.message ?: strings.dlnaRefused
@@ -367,63 +461,65 @@ fun CastDialog(
                 }
             }
 
-            HorizontalDivider(color = palette.border)
+            if (stream != null) {
+                HorizontalDivider(color = palette.border)
 
-            Text(
-                text = strings.externalAppsSection,
-                color = palette.textMuted,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
+                Text(
+                    text = strings.externalAppsSection,
+                    color = palette.textMuted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
 
-            if (wvcInstalled) {
+                if (wvcInstalled) {
+                    CastTargetRow(
+                        icon = Icons.Default.CastConnected,
+                        title = strings.wvcTitle,
+                        subtitle = strings.wvcSubtitle,
+                        enabled = !isBusy,
+                        accentIcon = palette.accent,
+                        onClick = {
+                            val launched = ExternalCastHelper.launchExternalCaster(
+                                context = context,
+                                stream = stream,
+                                title = title,
+                                subtitleUrl = subtitleUrl,
+                                preferWebVideoCaster = true,
+                            )
+                            if (launched) {
+                                onCastStarted()
+                                onDismiss()
+                            } else {
+                                isError = true
+                                statusMessage = strings.wvcOpenError
+                            }
+                        },
+                    )
+                }
+
                 CastTargetRow(
-                    icon = Icons.Default.CastConnected,
-                    title = strings.wvcTitle,
-                    subtitle = strings.wvcSubtitle,
+                    icon = Icons.Default.PlayArrow,
+                    title = strings.openExternalAppTitle,
+                    subtitle = strings.openExternalAppSubtitle,
                     enabled = !isBusy,
-                    accentIcon = palette.accent,
                     onClick = {
                         val launched = ExternalCastHelper.launchExternalCaster(
                             context = context,
                             stream = stream,
                             title = title,
                             subtitleUrl = subtitleUrl,
-                            preferWebVideoCaster = true,
+                            preferWebVideoCaster = false,
                         )
                         if (launched) {
                             onCastStarted()
                             onDismiss()
                         } else {
                             isError = true
-                            statusMessage = strings.wvcOpenError
+                            statusMessage = strings.noExternalAppError
                         }
                     },
                 )
             }
-
-            CastTargetRow(
-                icon = Icons.Default.PlayArrow,
-                title = strings.openExternalAppTitle,
-                subtitle = strings.openExternalAppSubtitle,
-                enabled = !isBusy,
-                onClick = {
-                    val launched = ExternalCastHelper.launchExternalCaster(
-                        context = context,
-                        stream = stream,
-                        title = title,
-                        subtitleUrl = subtitleUrl,
-                        preferWebVideoCaster = false,
-                    )
-                    if (launched) {
-                        onCastStarted()
-                        onDismiss()
-                    } else {
-                        isError = true
-                        statusMessage = strings.noExternalAppError
-                    }
-                },
-            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -465,6 +561,103 @@ fun CastDialog(
                         color = palette.focusBorder,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    if (showRemoteAudioPicker) {
+        RemoteTrackPickerDialog(
+            title = strings.tvAudioTracks,
+            tracks = remoteAudioTracks,
+            allowDisable = false,
+            onSelect = { id ->
+                scope.launch {
+                    ChromecastController.setRemoteTrack(context, MediaTrack.TYPE_AUDIO, id)
+                    showRemoteAudioPicker = false
+                }
+            },
+            onDismiss = { showRemoteAudioPicker = false },
+        )
+    }
+
+    if (showRemoteTextPicker) {
+        RemoteTrackPickerDialog(
+            title = strings.tvSubtitleTracks,
+            tracks = remoteTextTracks,
+            allowDisable = true,
+            onSelect = { id ->
+                scope.launch {
+                    ChromecastController.setRemoteTrack(context, MediaTrack.TYPE_TEXT, id)
+                    showRemoteTextPicker = false
+                }
+            },
+            onDismiss = { showRemoteTextPicker = false },
+        )
+    }
+}
+
+@Composable
+private fun RemoteTrackPickerDialog(
+    title: String,
+    tracks: List<RemoteTrackInfo>,
+    allowDisable: Boolean,
+    onSelect: (Long?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalAppPalette.current
+    val strings = LocalStrings.current
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(palette.surface, RoundedCornerShape(16.dp))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(title, color = palette.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 280.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (allowDisable) {
+                    item {
+                        CastTargetRow(
+                            icon = Icons.Default.Stop,
+                            title = strings.disableSubtitles,
+                            subtitle = "",
+                            enabled = true,
+                            onClick = { onSelect(null) },
+                        )
+                    }
+                }
+                if (tracks.isEmpty()) {
+                    item {
+                        Text(strings.noTracksFound, color = palette.textMuted, fontSize = 13.sp)
+                    }
+                } else {
+                    items(tracks, key = { it.id }) { track ->
+                        CastTargetRow(
+                            icon = if (track.selected) Icons.Default.CastConnected else Icons.Default.Tv,
+                            title = track.name,
+                            subtitle = track.language,
+                            enabled = true,
+                            accentIcon = if (track.selected) palette.success else null,
+                            onClick = { onSelect(track.id) },
+                        )
+                    }
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                FocusableCard(onClick = onDismiss, cornerRadius = 8.dp, containerColor = palette.card) {
+                    Text(
+                        text = strings.close,
+                        color = palette.focusBorder,
+                        fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                     )
                 }

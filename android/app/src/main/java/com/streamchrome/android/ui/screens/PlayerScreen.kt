@@ -33,11 +33,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -93,6 +95,8 @@ import androidx.media3.ui.PlayerView
 import com.streamchrome.android.data.AppLanguage
 import com.streamchrome.android.data.LocalizedStrings
 import com.streamchrome.android.data.StremioRepository
+import com.streamchrome.android.data.SubtitleItem
+import com.streamchrome.android.ui.ConnectedCastTarget
 import com.streamchrome.android.ui.PlaybackLaunchRequest
 import com.streamchrome.android.ui.components.CastDialog
 import com.streamchrome.android.ui.components.FocusableCard
@@ -112,6 +116,8 @@ private data class TrackChoice(
     val selected: Boolean,
     val trackGroup: TrackGroup?,
     val trackIndex: Int,
+    val language: String = "",
+    val subtitleItem: SubtitleItem? = null,
 )
 
 private fun formatDurationMs(ms: Long): String {
@@ -157,6 +163,7 @@ private fun collectTracks(
     trackType: Int,
     appLanguage: AppLanguage,
     strings: LocalizedStrings,
+    externalSubtitles: List<SubtitleItem> = emptyList(),
 ): List<TrackChoice> {
     val list = mutableListOf<TrackChoice>()
     var counter = 1
@@ -182,12 +189,21 @@ private fun collectTracks(
             } else {
                 lang
             }
+            val matchedSub = if (trackType == C.TRACK_TYPE_TEXT && externalSubtitles.isNotEmpty()) {
+                externalSubtitles.firstOrNull {
+                    rawLabel.isNotEmpty() && it.label.equals(rawLabel, ignoreCase = true)
+                } ?: externalSubtitles.firstOrNull {
+                    !fmt.language.isNullOrBlank() && it.lang.equals(fmt.language, ignoreCase = true)
+                }
+            } else null
             list.add(
                 TrackChoice(
                     label = display,
                     selected = group.isTrackSelected(i),
                     trackGroup = group.mediaTrackGroup,
                     trackIndex = i,
+                    language = fmt.language.orEmpty(),
+                    subtitleItem = matchedSub,
                 )
             )
             counter++
@@ -202,6 +218,10 @@ fun PlayerScreen(
     playback: PlaybackLaunchRequest?,
     appLanguage: AppLanguage = AppLanguage.EN,
     seekStepSec: Int = 10,
+    connectedTarget: ConnectedCastTarget? = null,
+    onTargetConnected: (ConnectedCastTarget?) -> Unit = {},
+    isLoadingNextEpisode: Boolean = false,
+    onNextEpisode: () -> Unit = {},
     onSaveProgress: (positionMs: Long, durationMs: Long) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -323,6 +343,9 @@ fun PlayerScreen(
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubDialog by remember { mutableStateOf(false) }
     var showCastDialog by remember { mutableStateOf(false) }
+    var selectedAudioLang by remember(playback.videoId, playback.stream.url) { mutableStateOf<String?>(null) }
+    var selectedSubItem by remember(playback.videoId, playback.stream.url) { mutableStateOf<SubtitleItem?>(null) }
+    var subtitlesDisabled by remember(playback.videoId, playback.stream.url) { mutableStateOf(false) }
 
     val playPauseFocus = remember { FocusRequester() }
     val rootFocus = remember { FocusRequester() }
@@ -641,12 +664,12 @@ fun PlayerScreen(
                             showCastDialog = true
                         },
                         cornerRadius = 10.dp,
-                        containerColor = Color(0xCC1C1E22),
+                        containerColor = if (connectedTarget != null) palette.accent.copy(alpha = 0.28f) else Color(0xCC1C1E22),
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Cast,
+                            imageVector = if (connectedTarget != null) Icons.Default.CastConnected else Icons.Default.Cast,
                             contentDescription = strings.castToTv,
-                            tint = Color.White,
+                            tint = if (connectedTarget != null) palette.accent else Color.White,
                             modifier = Modifier
                                 .padding(horizontal = 10.dp, vertical = 8.dp)
                                 .size(19.dp),
@@ -811,6 +834,47 @@ fun PlayerScreen(
                                     )
                                 }
                             }
+
+                            if (playback.nextEpisode != null) {
+                                FocusableCard(
+                                    onClick = {
+                                        if (!isLoadingNextEpisode) {
+                                            bumpHud(true)
+                                            onNextEpisode()
+                                        }
+                                    },
+                                    enabled = !isLoadingNextEpisode,
+                                    cornerRadius = 999.dp,
+                                    containerColor = Color(0xCC1C1E22),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        if (isLoadingNextEpisode) {
+                                            CircularProgressIndicator(
+                                                color = palette.accent,
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Default.SkipNext,
+                                                contentDescription = strings.nextEpisode,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                        Text(
+                                            text = if (isLoadingNextEpisode) strings.loadingNextEpisode else strings.nextEpisode,
+                                            color = Color.White,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         Spacer(Modifier.width(72.dp))
@@ -829,6 +893,7 @@ fun PlayerScreen(
             disableSelected = false,
             onDisable = {},
             onSelect = { choice ->
+                selectedAudioLang = choice.language.ifBlank { null }
                 choice.trackGroup?.let { tg ->
                     exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                         .buildUpon()
@@ -844,7 +909,7 @@ fun PlayerScreen(
     }
 
     if (showSubDialog) {
-        val choices = collectTracks(exoPlayer, C.TRACK_TYPE_TEXT, appLanguage, strings)
+        val choices = collectTracks(exoPlayer, C.TRACK_TYPE_TEXT, appLanguage, strings, playback.subtitles)
         val textDisabled = exoPlayer.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) ||
             choices.none { it.selected }
         TrackSelectorDialog(
@@ -853,6 +918,8 @@ fun PlayerScreen(
             allowDisable = true,
             disableSelected = textDisabled,
             onDisable = {
+                subtitlesDisabled = true
+                selectedSubItem = null
                 exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                     .buildUpon()
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
@@ -861,6 +928,8 @@ fun PlayerScreen(
                 bumpHud(true)
             },
             onSelect = { choice ->
+                subtitlesDisabled = false
+                selectedSubItem = choice.subtitleItem
                 choice.trackGroup?.let { tg ->
                     exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                         .buildUpon()
@@ -881,8 +950,13 @@ fun PlayerScreen(
             title = playback.title,
             subtitle = playback.subtitle,
             posterUrl = playback.poster,
-            subtitleUrl = playback.subtitles.firstOrNull()?.url,
+            subtitleUrl = if (subtitlesDisabled) null else selectedSubItem?.url,
+            subtitleLanguage = if (subtitlesDisabled) null else selectedSubItem?.lang,
+            subtitleLabel = if (subtitlesDisabled) null else selectedSubItem?.label,
+            preferredAudioLanguage = selectedAudioLang ?: appLanguage.code,
             positionMs = exoPlayer.currentPosition.coerceAtLeast(0L),
+            connectedTarget = connectedTarget,
+            onTargetConnected = onTargetConnected,
             onCastStarted = { exoPlayer.pause() },
             onDismiss = {
                 showCastDialog = false
