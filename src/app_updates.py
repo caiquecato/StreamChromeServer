@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import ssl
 import stat
 import subprocess
 import sys
@@ -35,11 +36,22 @@ class _TrustedRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _ssl_context():
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
+
+
 def _open_url(url):
     if not _trusted_url(url):
         raise ValueError('Untrusted update address.')
     request = urllib.request.Request(url, headers={'User-Agent': 'StreamChromeServer-Updater', 'Accept': 'application/vnd.github+json'})
-    return urllib.request.build_opener(_TrustedRedirect()).open(request, timeout=30)
+    return urllib.request.build_opener(
+        urllib.request.HTTPSHandler(context=_ssl_context()),
+        _TrustedRedirect(),
+    ).open(request, timeout=30)
 
 
 def _read_release():
