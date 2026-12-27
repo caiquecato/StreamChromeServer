@@ -953,6 +953,7 @@ fun PlayerScreen(
             subtitleUrl = if (subtitlesDisabled) null else selectedSubItem?.url,
             subtitleLanguage = if (subtitlesDisabled) null else selectedSubItem?.lang,
             subtitleLabel = if (subtitlesDisabled) null else selectedSubItem?.label,
+            externalSubtitles = playback.subtitles,
             preferredAudioLanguage = selectedAudioLang ?: appLanguage.code,
             positionMs = exoPlayer.currentPosition.coerceAtLeast(0L),
             connectedTarget = connectedTarget,

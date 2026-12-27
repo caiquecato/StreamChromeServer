@@ -55,6 +55,7 @@ import com.streamchrome.android.cast.DlnaParsers
 import com.streamchrome.android.cast.ExternalCastHelper
 import com.streamchrome.android.cast.RemoteTrackInfo
 import com.streamchrome.android.data.StreamSource
+import com.streamchrome.android.data.SubtitleItem
 import com.streamchrome.android.ui.ConnectedCastTarget
 import com.streamchrome.android.ui.theme.LocalAppPalette
 import com.streamchrome.android.ui.theme.LocalStrings
@@ -69,9 +70,11 @@ fun CastDialog(
     subtitleUrl: String? = null,
     subtitleLanguage: String? = null,
     subtitleLabel: String? = null,
+    externalSubtitles: List<SubtitleItem> = emptyList(),
     preferredAudioLanguage: String? = null,
     positionMs: Long = 0L,
     connectedTarget: ConnectedCastTarget? = null,
+    autoCastStream: Boolean = false,
     onTargetConnected: (ConnectedCastTarget?) -> Unit = {},
     onCastStarted: () -> Unit = {},
     onDismiss: () -> Unit,
@@ -104,6 +107,8 @@ fun CastDialog(
     var remoteTextTracks by remember { mutableStateOf<List<RemoteTrackInfo>>(emptyList()) }
     var showRemoteAudioPicker by remember { mutableStateOf(false) }
     var showRemoteTextPicker by remember { mutableStateOf(false) }
+    var showDevicePicker by remember(connectedTarget) { mutableStateOf(connectedTarget == null) }
+    var autoCastAttemptedUrl by remember(stream?.url) { mutableStateOf("") }
 
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
@@ -116,7 +121,63 @@ fun CastDialog(
             activeIsChromecast = true
             activeDlnaDevice = null
             activeDeviceLabel = "$ccName (Chromecast)"
+            showDevicePicker = false
             onTargetConnected(ConnectedCastTarget(name = ccName, isChromecast = true))
+        }
+    }
+
+    // Netflix-style instant handoff: if a TV is already connected and the user tapped a stream, send it immediately.
+    LaunchedEffect(autoCastStream, stream?.url, connectedTarget?.name) {
+        val target = connectedTarget ?: return@LaunchedEffect
+        val media = stream ?: return@LaunchedEffect
+        if (!autoCastStream || autoCastAttemptedUrl == media.url) return@LaunchedEffect
+        autoCastAttemptedUrl = media.url
+        isBusy = true
+        isError = false
+        statusMessage = strings.sendingTo(target.name)
+        val res = if (target.isChromecast) {
+            ChromecastController.castToRoute(
+                context = context,
+                routeId = target.routeId,
+                stream = media,
+                title = title,
+                subtitle = subtitle,
+                posterUrl = posterUrl,
+                subtitleUrl = subtitleUrl,
+                positionMs = positionMs,
+                preferredAudioLanguage = preferredAudioLanguage,
+                subtitleLanguage = subtitleLanguage,
+                subtitleLabel = subtitleLabel,
+                externalSubtitles = externalSubtitles,
+            )
+        } else {
+            val dlna = target.dlnaDevice
+            if (dlna != null) {
+                runCatching {
+                    DlnaController.play(
+                        device = dlna,
+                        streamUrl = media.url,
+                        title = title,
+                        mimeType = DlnaParsers.inferVideoMimeType(media.url, media.filename),
+                    )
+                    target.name
+                }
+            } else {
+                Result.failure(IllegalStateException(strings.castConnectFailed))
+            }
+        }
+        isBusy = false
+        res.onSuccess { devName ->
+            activeDlnaDevice = target.dlnaDevice
+            activeIsChromecast = target.isChromecast
+            activeDeviceLabel = "$devName (${if (target.isChromecast) "Chromecast" else "DLNA"})"
+            showDevicePicker = false
+            statusMessage = null
+            onCastStarted()
+        }.onFailure { err ->
+            isError = true
+            statusMessage = err.message ?: strings.castConnectFailed
+            showDevicePicker = true
         }
     }
 
@@ -314,6 +375,21 @@ fun CastDialog(
                             fontSize = 11.sp,
                         )
                     }
+
+                    if (!showDevicePicker) {
+                        FocusableCard(
+                            onClick = { showDevicePicker = true },
+                            containerColor = palette.surface,
+                            cornerRadius = 8.dp,
+                        ) {
+                            Text(
+                                text = strings.switchDevice,
+                                color = palette.textMuted,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -326,6 +402,7 @@ fun CastDialog(
             }
 
             // Discovered network devices scroll independently while External Apps stay pinned
+            if (showDevicePicker || activeDeviceLabel == null) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -365,6 +442,7 @@ fun CastDialog(
                                             preferredAudioLanguage = preferredAudioLanguage,
                                             subtitleLanguage = subtitleLanguage,
                                             subtitleLabel = subtitleLabel,
+                                            externalSubtitles = externalSubtitles,
                                         )
                                     } else {
                                         ChromecastController.connectToRoute(context, route.id)
@@ -459,6 +537,7 @@ fun CastDialog(
                         }
                     }
                 }
+            }
             }
 
             if (stream != null) {
@@ -573,6 +652,7 @@ fun CastDialog(
             title = strings.tvAudioTracks,
             tracks = remoteAudioTracks,
             allowDisable = false,
+            emptyHint = strings.castEmbeddedAudioLimitHint,
             onSelect = { id ->
                 scope.launch {
                     ChromecastController.setRemoteTrack(context, MediaTrack.TYPE_AUDIO, id)
@@ -588,6 +668,7 @@ fun CastDialog(
             title = strings.tvSubtitleTracks,
             tracks = remoteTextTracks,
             allowDisable = true,
+            emptyHint = strings.noTracksFound,
             onSelect = { id ->
                 scope.launch {
                     ChromecastController.setRemoteTrack(context, MediaTrack.TYPE_TEXT, id)
@@ -604,6 +685,7 @@ private fun RemoteTrackPickerDialog(
     title: String,
     tracks: List<RemoteTrackInfo>,
     allowDisable: Boolean,
+    emptyHint: String,
     onSelect: (Long?) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -637,7 +719,7 @@ private fun RemoteTrackPickerDialog(
                 }
                 if (tracks.isEmpty()) {
                     item {
-                        Text(strings.noTracksFound, color = palette.textMuted, fontSize = 13.sp)
+                        Text(emptyHint, color = palette.textMuted, fontSize = 13.sp)
                     }
                 } else {
                     items(tracks, key = { it.id }) { track ->

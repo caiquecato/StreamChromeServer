@@ -139,6 +139,8 @@ data class LocalizedStrings(
     val favorites: String,
     val addToFavorites: String,
     val removeFromFavorites: String,
+    val switchDevice: String,
+    val castEmbeddedAudioLimitHint: String,
 )
 
 object AppStrings {
@@ -280,6 +282,8 @@ object AppStrings {
         favorites = "Favorites",
         addToFavorites = "Add to favorites",
         removeFromFavorites = "Remove from favorites",
+        switchDevice = "Switch TV",
+        castEmbeddedAudioLimitHint = "Chromecast's default receiver does not expose embedded MKV audio tracks. For multi-audio MKV files, use Web Video Caster below or pick a different audio source before casting.",
     )
 
     private val pt = LocalizedStrings(
@@ -419,6 +423,8 @@ object AppStrings {
         favorites = "Favoritos",
         addToFavorites = "Adicionar aos favoritos",
         removeFromFavorites = "Remover dos favoritos",
+        switchDevice = "Trocar TV",
+        castEmbeddedAudioLimitHint = "O receptor padrão do Chromecast não expõe faixas de áudio embutidas em MKV. Para MKV com vários áudios, use o Web Video Caster abaixo ou escolha outra fonte dublada antes de transmitir.",
     )
 
     private val es = LocalizedStrings(
@@ -558,6 +564,8 @@ object AppStrings {
         favorites = "Favoritos",
         addToFavorites = "Agregar a favoritos",
         removeFromFavorites = "Quitar de favoritos",
+        switchDevice = "Cambiar TV",
+        castEmbeddedAudioLimitHint = "El receptor estándar de Chromecast no expone pistas de audio incrustadas en MKV. Para MKV multi-audio, usa Web Video Caster abajo o elige otra fuente antes de transmitir.",
     )
 
     fun forLang(lang: AppLanguage): LocalizedStrings = when (lang) {

@@ -548,9 +548,11 @@ fun DetailScreen(
             subtitleUrl = defaultSub?.url,
             subtitleLanguage = defaultSub?.lang,
             subtitleLabel = defaultSub?.label,
+            externalSubtitles = if (activeCastStream != null) state.subtitles else emptyList(),
             preferredAudioLanguage = appLanguage.code,
             positionMs = 0L,
             connectedTarget = connectedCast,
+            autoCastStream = activeCastStream != null && connectedCast != null,
             onTargetConnected = onCastTargetChange,
             onDismiss = {
                 showAppCastDialog = false

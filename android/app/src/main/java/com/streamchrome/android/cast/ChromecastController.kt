@@ -12,6 +12,7 @@ import com.google.android.gms.cast.MediaTrack
 import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.common.images.WebImage
 import com.streamchrome.android.data.StreamSource
+import com.streamchrome.android.data.SubtitleItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -161,6 +162,7 @@ object ChromecastController {
         preferredAudioLanguage: String? = null,
         subtitleLanguage: String? = null,
         subtitleLabel: String? = null,
+        externalSubtitles: List<SubtitleItem> = emptyList(),
     ): Result<String> = withContext(Dispatchers.Main) {
         runCatching {
             val appCtx = context.applicationContext
@@ -195,25 +197,49 @@ object ChromecastController {
                 if (posterUrl.isNotBlank()) addImage(WebImage(Uri.parse(posterUrl)))
             }
 
+            val tracksToRegister = mutableListOf<MediaTrack>()
+            val subtitleIdByUrl = mutableMapOf<String, Long>()
+            var nextTrackId = 1L
+            val allSubs = buildList {
+                addAll(externalSubtitles)
+                if (!subtitleUrl.isNullOrBlank() && none { it.url == subtitleUrl }) {
+                    add(
+                        SubtitleItem(
+                            url = subtitleUrl,
+                            lang = subtitleLanguage?.takeIf { it.isNotBlank() } ?: "pt-BR",
+                            label = subtitleLabel?.takeIf { it.isNotBlank() } ?: "Legenda",
+                            addonName = "selected",
+                        )
+                    )
+                }
+            }.distinctBy { it.url }.take(20)
+            for (sub in allSubs) {
+                val subMime = if (sub.url.contains(".vtt", ignoreCase = true)) {
+                    "text/vtt"
+                } else {
+                    "application/x-subrip"
+                }
+                val id = nextTrackId++
+                tracksToRegister.add(
+                    MediaTrack.Builder(id, MediaTrack.TYPE_TEXT)
+                        .setName(sub.label.ifBlank { sub.lang.ifBlank { "Legenda $id" } })
+                        .setSubtype(MediaTrack.SUBTYPE_SUBTITLES)
+                        .setContentId(sub.url)
+                        .setContentType(subMime)
+                        .setLanguage(sub.lang.ifBlank { "und" })
+                        .build()
+                )
+                subtitleIdByUrl[sub.url] = id
+            }
+            val activeSubtitleTrackId = subtitleUrl?.let { subtitleIdByUrl[it] }
+
             val mediaInfo = MediaInfo.Builder(stream.url)
                 .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
                 .setContentType(DlnaParsers.inferVideoMimeType(stream.url, stream.filename))
                 .setMetadata(meta)
                 .apply {
-                    if (!subtitleUrl.isNullOrBlank()) {
-                        val subMime = if (subtitleUrl.contains(".vtt", ignoreCase = true)) {
-                            "text/vtt"
-                        } else {
-                            "application/x-subrip"
-                        }
-                        val track = MediaTrack.Builder(1L, MediaTrack.TYPE_TEXT)
-                            .setName(subtitleLabel?.takeIf { it.isNotBlank() } ?: "Legenda")
-                            .setSubtype(MediaTrack.SUBTYPE_SUBTITLES)
-                            .setContentId(subtitleUrl)
-                            .setContentType(subMime)
-                            .setLanguage(subtitleLanguage?.takeIf { it.isNotBlank() } ?: "pt-BR")
-                            .build()
-                        setMediaTracks(listOf(track))
+                    if (tracksToRegister.isNotEmpty()) {
+                        setMediaTracks(tracksToRegister)
                     }
                 }
                 .build()
@@ -223,8 +249,8 @@ object ChromecastController {
                 .setAutoplay(true)
                 .setCurrentTime(positionMs.coerceAtLeast(0L))
                 .apply {
-                    if (!subtitleUrl.isNullOrBlank()) {
-                        setActiveTrackIds(longArrayOf(1L))
+                    if (activeSubtitleTrackId != null) {
+                        setActiveTrackIds(longArrayOf(activeSubtitleTrackId))
                     }
                 }
                 .build()
@@ -236,7 +262,8 @@ object ChromecastController {
             if (targetAudioLang.isNotEmpty() && targetAudioLang != "und") {
                 val trackDeadline = System.currentTimeMillis() + 5000L
                 while (System.currentTimeMillis() < trackDeadline) {
-                    val tracks = remoteClient.mediaInfo?.mediaTracks.orEmpty()
+                    val tracks = remoteClient.mediaStatus?.mediaInfo?.mediaTracks
+                        ?: remoteClient.mediaInfo?.mediaTracks.orEmpty()
                     val audioTracks = tracks.filter { it.type == MediaTrack.TYPE_AUDIO }
                     if (audioTracks.isNotEmpty()) {
                         val matched = audioTracks.firstOrNull {
@@ -248,7 +275,7 @@ object ChromecastController {
                             val audioIds = audioTracks.map { it.id }.toSet()
                             active.removeAll(audioIds)
                             active.add(matched.id)
-                            if (!subtitleUrl.isNullOrBlank()) active.add(1L)
+                            if (activeSubtitleTrackId != null) active.add(activeSubtitleTrackId)
                             remoteClient.setActiveMediaTracks(active.toLongArray())
                         }
                         break
@@ -269,7 +296,8 @@ object ChromecastController {
             val client = CastContext.getSharedInstance(context.applicationContext)
                 .sessionManager.currentCastSession?.remoteMediaClient ?: return@runCatching emptyList()
             val activeIds = client.mediaStatus?.activeTrackIds?.toSet().orEmpty()
-            val tracks = client.mediaInfo?.mediaTracks.orEmpty()
+            val tracks = client.mediaStatus?.mediaInfo?.mediaTracks
+                ?: client.mediaInfo?.mediaTracks.orEmpty()
             tracks.filter { it.type == trackType }.map { track ->
                 val lang = track.language.orEmpty()
                 val label = track.name?.takeIf { it.isNotBlank() }
@@ -294,7 +322,8 @@ object ChromecastController {
             val client = CastContext.getSharedInstance(context.applicationContext)
                 .sessionManager.currentCastSession?.remoteMediaClient
                 ?: throw IllegalStateException("Nenhum dispositivo Chromecast conectado.")
-            val tracks = client.mediaInfo?.mediaTracks.orEmpty()
+            val tracks = client.mediaStatus?.mediaInfo?.mediaTracks
+                ?: client.mediaInfo?.mediaTracks.orEmpty()
             val sameTypeIds = tracks.filter { it.type == trackType }.map { it.id }.toSet()
             val nextIds = client.mediaStatus?.activeTrackIds?.toMutableSet() ?: mutableSetOf()
             nextIds.removeAll(sameTypeIds)
