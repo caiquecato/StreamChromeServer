@@ -237,7 +237,9 @@
     function makeMediaCard(item, { wide = false, isSeries = false, isDiscover = false, onClick, onDetails } = {}) {
         const btn = el('button', { type: 'button', className: 'media-card' + (wide ? ' wide-card' : ''), onClick });
         const thumb = el('div', { className: 'media-thumb' });
-        const imgUrl = item.poster_url || item.poster || item.backdrop_url;
+        const imgUrl = wide
+            ? (item.backdrop_url || item.poster_url || item.poster)
+            : (item.poster_url || item.poster || item.backdrop_url);
         if (imgUrl) {
             const img = el('img', { src: imgUrl, alt: item.title || '', loading: 'lazy' });
             img.addEventListener('error', () => {
@@ -274,9 +276,13 @@
             subParts.push(`${item.height}p`);
         }
         if (item.duration) subParts.push(fmtDuration(item.duration));
+        const normTitle = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const cardTitle = (item.series_title && wide && normTitle(item.series_title) !== normTitle(item.title))
+            ? `${item.series_title} · ${item.title}`
+            : (item.series_title && item.kind === 'episode' ? item.series_title : (item.title || item.filename || ''));
         btn.append(
             thumb,
-            el('span', { className: 'media-card-title', text: item.series_title && wide ? `${item.series_title} · ${item.title}` : (item.title || item.filename || '') }),
+            el('span', { className: 'media-card-title', text: cardTitle }),
             el('span', { className: 'media-card-sub', text: subParts.join(' · ') }),
         );
 
@@ -362,7 +368,7 @@
                 ]),
             ]);
             const media = el('div', { className: 'hub-featured-media' });
-            const bg = f.poster_url || f.backdrop_url;
+            const bg = f.backdrop_url || f.poster_url;
             if (bg) media.append(el('img', { src: bg, alt: f.title || '' }));
             const changeHero = delta => { heroIndex = (heroIndex + delta + heroes.length) % heroes.length; renderCatalog(); };
             const controls = heroes.length > 1 ? el('div', {className: 'hero-controls'}, [
