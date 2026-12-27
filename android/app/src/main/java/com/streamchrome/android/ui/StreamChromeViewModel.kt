@@ -108,8 +108,15 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
     private val _favorites = MutableStateFlow(storage.getFavorites())
     val favorites: StateFlow<List<FavoriteItem>> = _favorites.asStateFlow()
 
+    private val _watchedIds = MutableStateFlow(storage.getWatchedIds())
+    val watchedIds: StateFlow<Set<String>> = _watchedIds.asStateFlow()
+
     fun toggleFavorite(item: FavoriteItem) {
         _favorites.value = storage.toggleFavorite(item)
+    }
+
+    fun toggleWatched(id: String) {
+        _watchedIds.value = storage.toggleWatched(id)
     }
 
     private val _homeState = MutableStateFlow(HomeUiState(isLoading = true))
@@ -526,6 +533,12 @@ class StreamChromeViewModel(application: Application) : AndroidViewModel(applica
                 updatedAtMs = System.currentTimeMillis(),
             )
         )
+        if (durationMs > 0L && positionMs >= (durationMs * 0.90).toLong()) {
+            _watchedIds.value = storage.markWatched(req.videoId)
+            if (req.kind == "movie") {
+                _watchedIds.value = storage.markWatched(req.imdbId)
+            }
+        }
         _watchProgressList.value = storage.getWatchProgressList()
     }
 

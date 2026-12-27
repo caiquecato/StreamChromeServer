@@ -45,218 +45,206 @@ data class AppPalette(
 )
 
 private fun paletteFor(style: AppearanceStyle, dark: Boolean): AppPalette {
-    val success = if (dark) Color(0xFF34D399) else Color(0xFF15803D)
-    val warning = if (dark) Color(0xFFFBBF24) else Color(0xFFB45309)
-    val danger = if (dark) Color(0xFFF87171) else Color(0xFFDC2626)
+    val successDark = Color(0xFF34D399)
+    val successLight = Color(0xFF15803D)
+    val warningDark = Color(0xFFF5AB24)
+    val warningLight = Color(0xFFB45309)
+    val dangerDark = Color(0xFFF87171)
+    val dangerLight = Color(0xFFDC2626)
 
+    // Daylight Gallery is intentionally light-first; respect explicit dark mode override only when user chooses it.
     return when (style) {
-        AppearanceStyle.CINEMA -> if (dark) {
+        AppearanceStyle.PRIME -> if (dark) {
             AppPalette(
-                background = Color(0xFF0D0E10),
-                surface = Color(0xFF151618),
-                card = Color(0xFF222428),
-                cardFocused = Color(0xFF2D3036),
-                accent = Color(0xFFDB2928),
+                background = Color(0xFF050A12),
+                surface = Color(0xFF0E1622),
+                card = Color(0xFF162132),
+                cardFocused = Color(0xFF213047),
+                accent = Color(0xFF2D8CFF),
                 onAccent = Color.White,
-                focusBorder = Color(0xFFFF6B6B),
+                focusBorder = Color(0xFFF5F7FA),
+                textPrimary = Color(0xFFF5F7FA),
+                textSecondary = Color(0xFFCBD5E1),
+                textMuted = Color(0xFF8B9AB2),
+                border = Color(0xFF223044),
+                success = Color(0xFF22C55E),
+                warning = warningDark,
+                danger = dangerDark,
+                isDark = true,
+                cardCornerDp = 12,
+            )
+        } else {
+            AppPalette(
+                background = Color(0xFFF2F6FC),
+                surface = Color(0xFFFFFFFF),
+                card = Color(0xFFE4ECF7),
+                cardFocused = Color(0xFFD6E2F2),
+                accent = Color(0xFF1A73E8),
+                onAccent = Color.White,
+                focusBorder = Color(0xFF0F4DA8),
+                textPrimary = Color(0xFF0B1424),
+                textSecondary = Color(0xFF334155),
+                textMuted = Color(0xFF5A6B82),
+                border = Color(0xFFCBD5E1),
+                success = successLight,
+                warning = warningLight,
+                danger = dangerLight,
+                isDark = false,
+                cardCornerDp = 12,
+            )
+        }
+
+        AppearanceStyle.NOIR -> if (dark) {
+            AppPalette(
+                background = Color(0xFF0B0B0D),
+                surface = Color(0xFF131316),
+                card = Color(0xFF1C1C21),
+                cardFocused = Color(0xFF28282F),
+                accent = Color(0xFFE5A93C),
+                onAccent = Color(0xFF0B0B0D),
+                focusBorder = Color(0xFFF4F4F5),
                 textPrimary = Color(0xFFF4F4F5),
                 textSecondary = Color(0xFFD4D4D8),
-                textMuted = Color(0xFF9CA3AF),
-                border = Color(0xFF2C2F36),
-                success = success,
-                warning = warning,
-                danger = danger,
+                textMuted = Color(0xFF8E8E96),
+                border = Color(0xFF24242A),
+                success = successDark,
+                warning = warningDark,
+                danger = dangerDark,
                 isDark = true,
+                cardCornerDp = 14,
             )
         } else {
             AppPalette(
-                background = Color(0xFFF6F6F5),
+                background = Color(0xFFF5F5F4),
                 surface = Color(0xFFFFFFFF),
-                card = Color(0xFFE9E9E7),
-                cardFocused = Color(0xFFDCDCD9),
-                accent = Color(0xFFDC2424),
+                card = Color(0xFFE7E7E4),
+                cardFocused = Color(0xFFDADAD6),
+                accent = Color(0xFFB47812),
                 onAccent = Color.White,
-                focusBorder = Color(0xFFB91C1C),
-                textPrimary = Color(0xFF111827),
-                textSecondary = Color(0xFF374151),
-                textMuted = Color(0xFF6B7280),
+                focusBorder = Color(0xFF18181B),
+                textPrimary = Color(0xFF18181B),
+                textSecondary = Color(0xFF3F3F46),
+                textMuted = Color(0xFF71717A),
                 border = Color(0xFFD4D4D8),
-                success = success,
-                warning = warning,
-                danger = danger,
+                success = successLight,
+                warning = warningLight,
+                danger = dangerLight,
                 isDark = false,
+                cardCornerDp = 14,
             )
         }
 
-        AppearanceStyle.CLASSIC -> if (dark) {
+        AppearanceStyle.AMBER -> if (dark) {
             AppPalette(
-                background = Color(0xFF1E2024),
-                surface = Color(0xFF272A2F),
-                card = Color(0xFF343940),
-                cardFocused = Color(0xFF3E454E),
-                accent = Color(0xFF2C74BD),
-                onAccent = Color.White,
-                focusBorder = Color(0xFF60A5FA),
-                textPrimary = Color(0xFFF8FAFC),
-                textSecondary = Color(0xFFCBD5E1),
-                textMuted = Color(0xFF94A3B8),
-                border = Color(0xFF424852),
-                success = success,
-                warning = warning,
-                danger = danger,
-                isDark = true,
-                cardCornerDp = 8,
-            )
-        } else {
-            AppPalette(
-                background = Color(0xFFE9EAF0),
-                surface = Color(0xFFF6F7FA),
-                card = Color(0xFFE0E4EB),
-                cardFocused = Color(0xFFD0D7E2),
-                accent = Color(0xFF2C74BD),
-                onAccent = Color.White,
-                focusBorder = Color(0xFF1D4ED8),
-                textPrimary = Color(0xFF141D2C),
-                textSecondary = Color(0xFF334155),
-                textMuted = Color(0xFF526075),
-                border = Color(0xFFBDC5D2),
-                success = success,
-                warning = warning,
-                danger = danger,
-                isDark = false,
-                cardCornerDp = 8,
-            )
-        }
-
-        AppearanceStyle.STUDIO -> if (dark) {
-            AppPalette(
-                background = Color(0xFF171A1D),
-                surface = Color(0xFF202529),
-                card = Color(0xFF2B3137),
-                cardFocused = Color(0xFF353D45),
+                background = Color(0xFF141311),
+                surface = Color(0xFF1F1E1B),
+                card = Color(0xFF2A2824),
+                cardFocused = Color(0xFF38352F),
                 accent = Color(0xFFF5AB24),
-                onAccent = Color(0xFF15191C),
-                focusBorder = Color(0xFFFFC95C),
-                textPrimary = Color(0xFFF4F6F8),
-                textSecondary = Color(0xFFD1D8DF),
-                textMuted = Color(0xFF9AA5B1),
-                border = Color(0xFF3D464E),
-                success = success,
-                warning = warning,
-                danger = danger,
+                onAccent = Color(0xFF141311),
+                focusBorder = Color(0xFFF5AB24),
+                textPrimary = Color(0xFFF6F4EE),
+                textSecondary = Color(0xFFD7D2C7),
+                textMuted = Color(0xFF9F998C),
+                border = Color(0xFF3B3730),
+                success = successDark,
+                warning = warningDark,
+                danger = dangerDark,
                 isDark = true,
+                cardCornerDp = 10,
             )
         } else {
             AppPalette(
-                background = Color(0xFFEEF0F3),
-                surface = Color(0xFFFAFBFC),
-                card = Color(0xFFE4E8EF),
-                cardFocused = Color(0xFFD7DEE8),
+                background = Color(0xFFF4F1EA),
+                surface = Color(0xFFFDFBF7),
+                card = Color(0xFFE7E1D5),
+                cardFocused = Color(0xFFDAD2C2),
                 accent = Color(0xFFD98A00),
                 onAccent = Color.White,
                 focusBorder = Color(0xFFB46900),
-                textPrimary = Color(0xFF111820),
-                textSecondary = Color(0xFF334155),
-                textMuted = Color(0xFF526070),
-                border = Color(0xFFC2CAD4),
-                success = success,
-                warning = warning,
-                danger = danger,
+                textPrimary = Color(0xFF1F1D18),
+                textSecondary = Color(0xFF474238),
+                textMuted = Color(0xFF6F685B),
+                border = Color(0xFFD1C9B9),
+                success = successLight,
+                warning = warningLight,
+                danger = dangerLight,
                 isDark = false,
-            )
-        }
-
-        AppearanceStyle.LIBRARY -> if (dark) {
-            AppPalette(
-                background = Color(0xFF221D17),
-                surface = Color(0xFF2B251E),
-                card = Color(0xFF3A3227),
-                cardFocused = Color(0xFF473E31),
-                accent = Color(0xFFA3C27E),
-                onAccent = Color(0xFF1C1712),
-                focusBorder = Color(0xFFC2DE9D),
-                textPrimary = Color(0xFFF4ECDD),
-                textSecondary = Color(0xFFE0D3BE),
-                textMuted = Color(0xFFB8AA93),
-                border = Color(0xFF564B38),
-                success = success,
-                warning = warning,
-                danger = danger,
-                isDark = true,
-                useSerifDisplay = true,
-            )
-        } else {
-            AppPalette(
-                background = Color(0xFFF6EDDD),
-                surface = Color(0xFFFBF5EB),
-                card = Color(0xFFEADFC9),
-                cardFocused = Color(0xFFDFD0B4),
-                accent = Color(0xFF5F7A42),
-                onAccent = Color.White,
-                focusBorder = Color(0xFF465C2E),
-                textPrimary = Color(0xFF2E291F),
-                textSecondary = Color(0xFF4B4335),
-                textMuted = Color(0xFF6B6150),
-                border = Color(0xFFD2C3A9),
-                success = success,
-                warning = warning,
-                danger = danger,
-                isDark = false,
-                useSerifDisplay = true,
+                cardCornerDp = 10,
             )
         }
 
         AppearanceStyle.GLASS -> if (dark) {
             AppPalette(
-                background = Color(0xFF0C0F16),
-                surface = Color(0xFF141923),
-                card = Color(0xFF1F2736),
-                cardFocused = Color(0xFF293448),
-                accent = Color(0xFF3569D2),
-                onAccent = Color.White,
-                focusBorder = Color(0xFF6EA0FF),
-                textPrimary = Color(0xFFF8FAFC),
-                textSecondary = Color(0xFFD2DCEB),
-                textMuted = Color(0xFF93A3BC),
-                border = Color(0xFF2B364B),
-                success = success,
-                warning = warning,
-                danger = danger,
+                background = Color(0xFF0B0E14),
+                surface = Color(0xFF151B26),
+                card = Color(0xFF1E2636),
+                cardFocused = Color(0xFF2A354A),
+                accent = Color(0xFF60A5FA),
+                onAccent = Color(0xFF0B0E14),
+                focusBorder = Color(0xFFE2E8F0),
+                textPrimary = Color(0xFFFFFFFF),
+                textSecondary = Color(0xFFD5DFEE),
+                textMuted = Color(0xFF94A3B8),
+                border = Color(0xFF2E3A4F),
+                success = successDark,
+                warning = warningDark,
+                danger = dangerDark,
                 isDark = true,
-                cardCornerDp = 14,
+                cardCornerDp = 16,
             )
         } else {
             AppPalette(
-                background = Color(0xFFF1F4F9),
+                background = Color(0xFFEEF2F8),
                 surface = Color(0xFFFFFFFF),
-                card = Color(0xFFE4E9F2),
-                cardFocused = Color(0xFFD6DFEE),
-                accent = Color(0xFF3569D2),
+                card = Color(0xFFE1E8F2),
+                cardFocused = Color(0xFFD3DCEB),
+                accent = Color(0xFF2563EB),
                 onAccent = Color.White,
-                focusBorder = Color(0xFF1E4FBF),
+                focusBorder = Color(0xFF1D4ED8),
                 textPrimary = Color(0xFF0F172A),
                 textSecondary = Color(0xFF334155),
-                textMuted = Color(0xFF5B6B82),
+                textMuted = Color(0xFF64748B),
                 border = Color(0xFFCBD5E1),
-                success = success,
-                warning = warning,
-                danger = danger,
+                success = successLight,
+                warning = warningLight,
+                danger = dangerLight,
                 isDark = false,
-                cardCornerDp = 14,
+                cardCornerDp = 16,
             )
         }
+
+        AppearanceStyle.DAYLIGHT -> AppPalette(
+            background = Color(0xFFF7F6F2),
+            surface = Color(0xFFFFFFFF),
+            card = Color(0xFFEAE8E0),
+            cardFocused = Color(0xFFDFDDD2),
+            accent = Color(0xFFD98A00),
+            onAccent = Color.White,
+            focusBorder = Color(0xFFD98A00),
+            textPrimary = Color(0xFF141518),
+            textSecondary = Color(0xFF3C3C37),
+            textMuted = Color(0xFF6B6A64),
+            border = Color(0xFFE2E0D8),
+            success = successLight,
+            warning = warningLight,
+            danger = dangerLight,
+            isDark = false,
+            useSerifDisplay = true,
+            cardCornerDp = 12,
+        )
     }
 }
 
 fun stylePreviewAccent(style: AppearanceStyle): Color = when (style) {
-    AppearanceStyle.CINEMA -> Color(0xFFDB2928)
-    AppearanceStyle.CLASSIC -> Color(0xFF2C74BD)
-    AppearanceStyle.STUDIO -> Color(0xFFF5AB24)
-    AppearanceStyle.LIBRARY -> Color(0xFFA3C27E)
-    AppearanceStyle.GLASS -> Color(0xFF3569D2)
+    AppearanceStyle.PRIME -> Color(0xFF2D8CFF)
+    AppearanceStyle.NOIR -> Color(0xFFE5A93C)
+    AppearanceStyle.AMBER -> Color(0xFFF5AB24)
+    AppearanceStyle.GLASS -> Color(0xFF60A5FA)
+    AppearanceStyle.DAYLIGHT -> Color(0xFFD98A00)
 }
 
-val LocalAppPalette = staticCompositionLocalOf { paletteFor(AppearanceStyle.STUDIO, true) }
+val LocalAppPalette = staticCompositionLocalOf { paletteFor(AppearanceStyle.PRIME, true) }
 val LocalStrings = staticCompositionLocalOf { AppStrings.forLang(AppLanguage.EN) }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -275,7 +263,8 @@ fun StreamChromeTheme(
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
     }
-    val palette = paletteFor(preferences.style, useDark)
+    val effectiveDark = if (preferences.style == AppearanceStyle.DAYLIGHT) false else useDark
+    val palette = paletteFor(preferences.style, effectiveDark)
     val strings: LocalizedStrings = AppStrings.forLang(preferences.language)
 
     val view = LocalView.current

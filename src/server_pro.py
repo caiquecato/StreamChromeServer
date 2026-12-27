@@ -79,7 +79,7 @@ for _d in (DATA_DIR, SERVER_ROOT / 'Movies', SERVER_ROOT / 'Series'):
         pass
 SETTINGS_DAT = DATA_DIR / 'server_settings.dat'
 SUBTITLE_SETTINGS_DAT = DATA_DIR / 'subtitle_settings.dat'
-APP_VERSION = '1.1.24'
+APP_VERSION = '1.1.25'
 STREAM_PROCS_LOCK = threading.Lock()
 ACTIVE_STREAM_PROCS = {}
 INTEGRATION = WindowsIntegration(APP_DIRECTORY, DATA_DIR, APP_DIRECTORY / 'app.ico')
@@ -561,7 +561,7 @@ class StreamProHandler(BaseHTTPRequestHandler):
         try:
             if parsed.path in ('/', '/index.html'):
                 self.serve_asset()
-            elif parsed.path in ('/player_helpers.js', '/player.css', '/layouts.css', '/appearance.js', '/i18n.js', '/presentation.js', '/downloads.js', '/hls.min.js', '/hub.css', '/hub.js', '/series.css', '/season_queue.js', '/settings.js', '/settings.css', '/qrcode.js', '/manifest.webmanifest', '/brand-logo.png'):
+            elif parsed.path in ('/player_helpers.js', '/player.css', '/layouts.css', '/appearance.js', '/i18n.js', '/presentation.js', '/downloads.js', '/hls.min.js', '/hub.css', '/hub.js', '/series.css', '/season_queue.js', '/settings.js', '/settings.css', '/themes_v2.css', '/qrcode.js', '/manifest.webmanifest', '/brand-logo.png'):
                 self.serve_asset(parsed.path[1:])
             elif parsed.path.startswith('/api/poster/'):
                 poster_file = unquote(parsed.path[len('/api/poster/'):])
@@ -577,6 +577,8 @@ class StreamProHandler(BaseHTTPRequestHandler):
                 self.send_json(_localize_media_payload(CATALOG.get_home_catalog(), lang))
             elif parsed.path == '/api/favorites':
                 self.send_json({'favorites': CATALOG.list_favorites()})
+            elif parsed.path == '/api/watched':
+                self.send_json({'watched_keys': CATALOG.list_watched()})
             elif parsed.path == '/api/catalog/series':
                 lang = query.get('lang', ['en'])[0][:2].lower()
                 self.send_json(_localize_media_payload(CATALOG.get_series_detail(query.get('key', [''])[0]), lang))
@@ -801,6 +803,8 @@ class StreamProHandler(BaseHTTPRequestHandler):
                 self.send_json(CATALOG.save_progress(data.get('id'), data.get('position', 0), data.get('duration', 0)))
             elif path == '/api/favorites/toggle':
                 self.send_json(CATALOG.toggle_favorite(data))
+            elif path == '/api/watched/toggle':
+                self.send_json(CATALOG.toggle_watched(data.get('watched_key') or data.get('key') or ''))
             elif path == '/api/stremio/addons':
                 action = str(data.get('action') or 'add')
                 if action == 'remove':

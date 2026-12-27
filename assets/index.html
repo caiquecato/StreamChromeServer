@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html translate="no" lang="en" data-layout="cinema" data-theme="dark">
+<html translate="no" lang="en" data-layout="prime" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="google" content="notranslate">
@@ -8,7 +8,7 @@
     <link rel="icon" type="image/png" href="/brand-logo.png">
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="stylesheet" href="/player.css"><link rel="stylesheet" href="/layouts.css"><link rel="stylesheet" href="/hub.css">
-<link rel="stylesheet" href="/series.css"><link rel="stylesheet" href="/settings.css">
+<link rel="stylesheet" href="/series.css"><link rel="stylesheet" href="/settings.css"><link rel="stylesheet" href="/themes_v2.css">
 </head>
 <body data-panel-open="false" data-view="catalog" data-has-media="false">
 
@@ -34,7 +34,7 @@
             </nav>
             <div class="settings-content">
               <section id="settingsAppearance" class="settings-section"><h2 data-i18n="Appearance">Appearance</h2><div class="settings-fields">
-            <label class="field"> <span data-i18n="Layout">Layout</span> <select id="layoutSelect" onchange="AppUI.update({layout:this.value})"><option value="neutral" data-i18n="Neutral">Neutral</option><option value="cinema" data-i18n="Cinema">Cinema</option><option value="classic" data-i18n="Classic">Classic</option><option value="studio" data-i18n="Studio">Studio</option><option value="library" data-i18n="Library">Library</option><option value="glass" data-i18n="Quiet Glass">Quiet Glass</option></select></label>
+            <label class="field"> <span data-i18n="Layout">Layout</span> <select id="layoutSelect" onchange="AppUI.update({layout:this.value})"><option value="prime" data-i18n="Obsidian Prime">Obsidian Prime</option><option value="noir" data-i18n="Editorial Noir">Editorial Noir</option><option value="amber" data-i18n="Studio Amber">Studio Amber</option><option value="glass" data-i18n="Glass Horizon">Glass Horizon</option><option value="daylight" data-i18n="Daylight Gallery">Daylight Gallery</option></select></label>
             <label class="field"> <span data-i18n="Theme">Theme</span> <select id="themeSelect" onchange="AppUI.update({theme:this.value})"><option value="dark" data-i18n="Dark">Dark</option><option value="light" data-i18n="Light">Light</option></select></label>
             <label class="field"> <span data-i18n="Language">Language</span> <select id="uiLanguage" aria-label="Language" onchange="AppUI.update({language:this.value})" data-i18n-aria="Language"><option value="en">English</option><option value="pt">Português</option><option value="es">Español</option></select></label>
         </div></section>

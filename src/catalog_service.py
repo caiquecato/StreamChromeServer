@@ -171,6 +171,12 @@ class CatalogService:
                     updated_at INTEGER NOT NULL DEFAULT 0
                 )
             ''')
+            conn.execute('''
+                CREATE TABLE IF NOT EXISTS watched_items (
+                    watched_key TEXT PRIMARY KEY,
+                    updated_at INTEGER NOT NULL DEFAULT 0
+                )
+            ''')
             conn.commit()
 
     def _parse_entry(self, path, kind):
@@ -801,6 +807,11 @@ class CatalogService:
                 VALUES (?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET position=excluded.position, duration=excluded.duration, updated_at=excluded.updated_at
             ''', (item_id, pos, dur, int(time.time())))
+            if dur > 0 and pos >= dur * 0.90:
+                conn.execute(
+                    'INSERT OR REPLACE INTO watched_items (watched_key, updated_at) VALUES (?, ?)',
+                    (f'item:{item_id}', int(time.time())),
+                )
             conn.commit()
         return {'ok': True}
 
@@ -992,3 +1003,26 @@ class CatalogService:
                 is_fav = True
             conn.commit()
         return {'fav_key': fav_key, 'favorite': is_fav, 'favorites': self.list_favorites()}
+
+    def list_watched(self):
+        with self._connect() as conn:
+            rows = conn.execute('SELECT watched_key FROM watched_items ORDER BY updated_at DESC').fetchall()
+        return [r['watched_key'] for r in rows]
+
+    def toggle_watched(self, watched_key):
+        key = str(watched_key or '').strip()
+        if not key:
+            raise ValueError('Missing watched identifier.')
+        with self._scan_lock, self._connect() as conn:
+            existing = conn.execute('SELECT 1 FROM watched_items WHERE watched_key = ?', (key,)).fetchone()
+            if existing:
+                conn.execute('DELETE FROM watched_items WHERE watched_key = ?', (key,))
+                is_watched = False
+            else:
+                conn.execute(
+                    'INSERT INTO watched_items (watched_key, updated_at) VALUES (?, ?)',
+                    (key, int(time.time())),
+                )
+                is_watched = True
+            conn.commit()
+        return {'watched_key': key, 'watched': is_watched, 'watched_keys': self.list_watched()}

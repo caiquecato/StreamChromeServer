@@ -188,6 +188,29 @@ class AppStorage(context: Context) {
         return next
     }
 
+    fun getWatchedIds(): Set<String> {
+        return prefs.getStringSet(KEY_WATCHED, emptySet())?.toSet().orEmpty()
+    }
+
+    fun toggleWatched(id: String): Set<String> {
+        val clean = id.trim()
+        if (clean.isEmpty()) return getWatchedIds()
+        val next = getWatchedIds().toMutableSet()
+        if (!next.add(clean)) next.remove(clean)
+        prefs.edit().putStringSet(KEY_WATCHED, next).apply()
+        return next
+    }
+
+    fun markWatched(id: String): Set<String> {
+        val clean = id.trim()
+        if (clean.isEmpty()) return getWatchedIds()
+        val next = getWatchedIds().toMutableSet()
+        if (next.add(clean)) {
+            prefs.edit().putStringSet(KEY_WATCHED, next).apply()
+        }
+        return next
+    }
+
     fun getPreferences(): AppPreferences {
         val savedLang = AppLanguage.fromCode(prefs.getString(KEY_LANGUAGE, null))
             ?: AppLanguage.fromSystem()
@@ -230,6 +253,7 @@ class AppStorage(context: Context) {
         private const val KEY_ADDONS = "stremio_addons_v1"
         private const val KEY_PROGRESS = "watch_progress_v1"
         private const val KEY_FAVORITES = "favorites_v1"
+        private const val KEY_WATCHED = "watched_ids_v1"
         private const val KEY_TRANSLATE_PT_LEGACY = "translate_synopsis_pt_v1"
         private const val KEY_LANGUAGE = "app_language_v1"
         private const val KEY_STYLE = "appearance_style_v1"

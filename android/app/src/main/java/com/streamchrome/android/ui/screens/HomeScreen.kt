@@ -33,6 +33,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CastConnected
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
@@ -99,6 +100,7 @@ fun HomeScreen(
     addons: List<AddonConfig>,
     continueWatching: List<WatchProgress>,
     favorites: List<FavoriteItem> = emptyList(),
+    watchedIds: Set<String> = emptySet(),
     connectedCast: ConnectedCastTarget? = null,
     onCastTargetChange: (ConnectedCastTarget?) -> Unit = {},
     onSelectKind: (String) -> Unit,
@@ -276,6 +278,7 @@ fun HomeScreen(
                                         poster = fav.poster,
                                     ),
                                     onClick = { onOpenTitle(fav.kind, fav.imdbId, null) },
+                                    watched = fav.imdbId in watchedIds,
                                 )
                             }
                         }
@@ -395,6 +398,7 @@ fun HomeScreen(
                 items(state.items, key = { "${it.kind}_${it.imdbId}" }) { item ->
                     PosterGridItem(
                         item = item,
+                        watched = item.imdbId in watchedIds,
                         onClick = { onOpenTitle(item.kind, item.imdbId, null) },
                     )
                 }
@@ -724,9 +728,11 @@ private fun ContinueWatchingCard(
 @Composable
 private fun PosterGridItem(
     item: MediaItem,
+    watched: Boolean = false,
     onClick: () -> Unit,
 ) {
     val palette = LocalAppPalette.current
+    val strings = LocalStrings.current
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -770,6 +776,20 @@ private fun PosterGridItem(
                         contentDescription = item.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                if (watched) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = strings.watched,
+                        tint = palette.success,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                            .size(20.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xCC0D0E10)),
                     )
                 }
 

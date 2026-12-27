@@ -6,6 +6,49 @@
 
     let catalogData = { movies: [], series: [], continue_watching: [], featured: null, stats: {} };
     let favoritesList = [];
+    let watchedKeys = new Set();
+    function watchedKeyOf(item) {
+        if (!item) return '';
+        if (item.watched_key) return String(item.watched_key);
+        if (item.imdb_id) return String(item.imdb_id);
+        if (item.item_id || item.id) return `item:${item.item_id || item.id}`;
+        if (item.series_key) return `series:${item.series_key}`;
+        return '';
+    }
+    function isWatched(item) {
+        const k = watchedKeyOf(item);
+        return (!!k && watchedKeys.has(k)) || (item?.id && watchedKeys.has(`item:${item.id}`));
+    }
+    async function loadWatched() {
+        try {
+            const res = await callApi('/api/watched');
+            watchedKeys = new Set(Array.isArray(res?.watched_keys) ? res.watched_keys : []);
+        } catch { watchedKeys = new Set(); }
+    }
+    async function toggleWatchedItem(item, btn) {
+        const key = watchedKeyOf(item);
+        if (!key) return;
+        try {
+            const res = await callApi('/api/watched/toggle', { watched_key: key });
+            watchedKeys = new Set(Array.isArray(res?.watched_keys) ? res.watched_keys : []);
+            if (btn) {
+                btn.textContent = res.watched ? `✓ ${t('Watched')}` : `○ ${t('Mark watched')}`;
+                btn.setAttribute('aria-pressed', String(!!res.watched));
+            }
+            if (currentView === 'catalog') renderCatalog();
+        } catch {}
+    }
+    function makeWatchedButton(item) {
+        const w = isWatched(item);
+        const btn = el('button', {
+            type: 'button',
+            className: 'btn btn-vlc episode-watched-btn',
+            'aria-pressed': String(w),
+            text: w ? `✓ ${t('Watched')}` : `○ ${t('Mark watched')}`,
+            onClick: e => { e?.stopPropagation?.(); toggleWatchedItem(item, btn); },
+        });
+        return btn;
+    }
     const lastSeasons = (() => {
         try { return JSON.parse(localStorage.getItem('sc_last_seasons') || '{}') || {}; } catch { return {}; }
     })();
@@ -211,6 +254,9 @@
         }
         if (isDiscover && item.imdb_id && localImdbSet.has(item.imdb_id)) {
             thumb.append(el('span', { className: 'media-badge media-badge-local', text: t('On Disk') }));
+        }
+        if (isWatched(item)) {
+            thumb.append(el('span', { className: 'media-badge media-badge-watched', text: `✓ ${t('Watched')}` }));
         }
         if (item.progress > 0.01 && item.progress < 0.96) {
             const bar = el('div', { className: 'media-progress' }, [
@@ -764,6 +810,11 @@
                     year: d.year ? String(d.year) : '',
                     poster_url: d.poster_url || '',
                 }),
+                makeWatchedButton({
+                    imdb_id: d.imdb_id || '',
+                    series_key: d.series_key || '',
+                    id: d.id || '',
+                }),
                 el('button', {
                     type: 'button', className: 'btn btn-vlc', text: t('Open folder'),
                     onClick: () => openLocalItemFolder(isSeries ? { series_key: d.series_key } : { id: d.id }),
@@ -929,6 +980,7 @@
                     onClick: async () => {
                         await callApi('/api/library/download/pause', { id: job.id });
                         loadFavorites();
+        loadWatched();
         refreshLibraryDownloads();
                     },
                 }));
@@ -937,6 +989,7 @@
                     onClick: async () => {
                         await callApi('/api/library/download/cancel', { id: job.id });
                         loadFavorites();
+        loadWatched();
         refreshLibraryDownloads();
                     },
                 }));
@@ -946,6 +999,7 @@
                     onClick: async () => {
                         await callApi('/api/library/download/resume', { id: job.id });
                         loadFavorites();
+        loadWatched();
         refreshLibraryDownloads();
                     },
                 }));
@@ -954,6 +1008,7 @@
                     onClick: async () => {
                         await callApi('/api/library/download/cancel', { id: job.id });
                         loadFavorites();
+        loadWatched();
         refreshLibraryDownloads();
                     },
                 }));
@@ -1075,7 +1130,7 @@
                         el('div', { className: 'episode-row-title', text: `E${String(ep.episode || 1).padStart(2, '0')} · ${ep.title || ep.filename}` }),
                         el('div', { className: 'episode-row-meta', text: [fmtDuration(ep.duration), ep.subtitles?.length ? `${ep.subtitles.length} ${t('local sub(s)')}` : ''].filter(Boolean).join(' · ') }),
                     ]);
-                    row.append(thumb, text, el('span', { className: 'btn btn-play', text: ep.position > 10 ? t('Resume') : t('Play') }));
+                    row.append(thumb, text, makeWatchedButton({ id: ep.id }), el('span', { className: 'btn btn-play', text: ep.position > 10 ? t('Resume') : t('Play') }));
                     return row;
                 }));
                 for (const b of pills.querySelectorAll('button')) {
@@ -1663,6 +1718,7 @@
         }
 
         loadFavorites();
+        loadWatched();
         refreshLibraryDownloads();
 
         root.addEventListener('streamchrome:preferences', () => {

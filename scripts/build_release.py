@@ -29,7 +29,7 @@ PILLOW_NOTICES = ('AOM', 'BROTLI', 'BZIP2', 'DAV1D', 'FREETYPE2', 'HARFBUZZ', 'L
                   'LIBYUV', 'OPENJPEG', 'RAQM', 'XAU', 'XCB', 'XDMCP', 'ZLIB', 'ZSTD')
 ASSETS = ('app.ico', 'appearance.js', 'brand-logo.png', 'downloads.js', 'hls.min.js', 'hub.css', 'hub.js', 'i18n.js',
           'index.html', 'layouts.css', 'manifest.webmanifest', 'player_helpers.js',
-          'player.css', 'presentation.js', 'qrcode.js', 'season_queue.js', 'series.css', 'settings.js', 'settings.css')
+          'player.css', 'presentation.js', 'qrcode.js', 'season_queue.js', 'series.css', 'settings.js', 'settings.css', 'themes_v2.css')
 SYSTEM_DIRS = {'jellyfin-web', 'Resources', 'ServerSetupApp', 'wwwroot'}
 SYSTEM_JSON = {'jellyfin.deps.json', 'jellyfin.runtimeconfig.json',
                'jellyfin.staticwebassets.endpoints.json'}
@@ -108,7 +108,7 @@ def main():
                         help='Trusted engines directory; only allowlisted distribution files are read')
     parser.add_argument('--output', type=Path,
                         help='New output directory; an existing directory is never overwritten')
-    parser.add_argument('--version', default='1.1.24')
+    parser.add_argument('--version', default='1.1.25')
     parser.add_argument('--iscc', type=Path, help='Inno Setup compiler path')
     parser.add_argument('--skip-installer', action='store_true')
     parser.add_argument('--app-only', action='store_true',

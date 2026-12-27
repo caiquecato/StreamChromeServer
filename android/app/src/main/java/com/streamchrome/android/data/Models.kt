@@ -23,15 +23,21 @@ enum class AppLanguage(val code: String, val label: String) {
 }
 
 enum class AppearanceStyle(val id: String, val displayName: String) {
-    CINEMA("cinema", "Cinema"),
-    CLASSIC("classic", "Classic"),
-    STUDIO("studio", "Studio"),
-    LIBRARY("library", "Library"),
-    GLASS("glass", "Quiet Glass");
+    PRIME("prime", "Obsidian Prime"),
+    NOIR("noir", "Editorial Noir"),
+    AMBER("amber", "Studio Amber"),
+    GLASS("glass", "Glass Horizon"),
+    DAYLIGHT("daylight", "Daylight Gallery");
 
     companion object {
-        fun fromId(id: String?): AppearanceStyle =
-            entries.firstOrNull { it.id == id } ?: STUDIO
+        fun fromId(id: String?): AppearanceStyle = when (id) {
+            "prime", "cinema" -> PRIME
+            "noir", "classic" -> NOIR
+            "amber", "studio" -> AMBER
+            "glass" -> GLASS
+            "daylight", "library" -> DAYLIGHT
+            else -> PRIME
+        }
     }
 }
 
@@ -59,7 +65,7 @@ enum class PosterDensity(val id: String) {
 
 data class AppPreferences(
     val language: AppLanguage = AppLanguage.fromSystem(),
-    val style: AppearanceStyle = AppearanceStyle.STUDIO,
+    val style: AppearanceStyle = AppearanceStyle.PRIME,
     val themeMode: ThemeMode = ThemeMode.DARK,
     val posterDensity: PosterDensity = PosterDensity.COMPACT,
     val translateSynopses: Boolean = true,

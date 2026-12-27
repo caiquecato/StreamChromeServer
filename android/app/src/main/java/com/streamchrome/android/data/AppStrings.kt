@@ -147,6 +147,9 @@ data class LocalizedStrings(
     val qrWaiting: String,
     val qrReceived: String,
     val qrNoWifi: String,
+    val watched: String,
+    val markWatched: String,
+    val markUnwatched: String,
 )
 
 object AppStrings {
@@ -296,6 +299,9 @@ object AppStrings {
         qrWaiting = "Waiting for link from phone…",
         qrReceived = "Link received! Adding addon…",
         qrNoWifi = "Connect to Wi-Fi to receive an addon link from another device.",
+        watched = "Watched",
+        markWatched = "Mark watched",
+        markUnwatched = "Unmark watched",
     )
 
     private val pt = LocalizedStrings(
@@ -443,6 +449,9 @@ object AppStrings {
         qrWaiting = "Aguardando link do celular…",
         qrReceived = "Link recebido! Salvando addon…",
         qrNoWifi = "Conecte-se ao Wi-Fi para receber o link do addon pelo celular.",
+        watched = "Visto",
+        markWatched = "Marcar visto",
+        markUnwatched = "Desmarcar visto",
     )
 
     private val es = LocalizedStrings(
@@ -590,6 +599,9 @@ object AppStrings {
         qrWaiting = "Esperando enlace del celular…",
         qrReceived = "¡Enlace recibido! Guardando addon…",
         qrNoWifi = "Conéctate al Wi-Fi para recibir el enlace desde otro dispositivo.",
+        watched = "Visto",
+        markWatched = "Marcar visto",
+        markUnwatched = "Desmarcar visto",
     )
 
     fun forLang(lang: AppLanguage): LocalizedStrings = when (lang) {

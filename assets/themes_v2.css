@@ -1,0 +1,206 @@
+/* StreamChrome v2 Design System — 5 Selectable Concepts:
+   prime (Obsidian Prime), noir (Editorial Noir), amber (Studio Amber),
+   glass (Glass Horizon), daylight (Daylight Gallery). */
+
+html[data-layout='prime'] {
+    --bg: #050a12;
+    --surface: #0e1622;
+    --surface-2: #162132;
+    --panel: rgba(14, 22, 34, 0.94);
+    --border: #223044;
+    --text: #f5f7fa;
+    --muted: #8b9ab2;
+    --accent: #2d8cff;
+    --accent-contrast: #ffffff;
+    --watched: #22c55e;
+    --radius: 12px;
+    --topbar-bg: rgba(5, 10, 18, 0.86);
+    --cta-bg: #f5f7fa;
+    --cta-text: #050a12;
+}
+
+html[data-layout='noir'] {
+    --bg: #0b0b0d;
+    --surface: #131316;
+    --surface-2: #1c1c21;
+    --panel: rgba(19, 19, 22, 0.94);
+    --border: #24242a;
+    --text: #f4f4f5;
+    --muted: #8e8e96;
+    --accent: #e5a93c;
+    --accent-contrast: #0b0b0d;
+    --watched: #34d399;
+    --radius: 14px;
+    --topbar-bg: rgba(11, 11, 13, 0.84);
+    --cta-bg: #f4f4f5;
+    --cta-text: #0b0b0d;
+}
+
+html[data-layout='amber'] {
+    --bg: #141311;
+    --surface: #1f1e1b;
+    --surface-2: #2a2824;
+    --panel: rgba(31, 30, 27, 0.95);
+    --border: #3b3730;
+    --text: #f6f4ee;
+    --muted: #9f998c;
+    --accent: #f5ab24;
+    --accent-contrast: #141311;
+    --watched: #34d399;
+    --radius: 10px;
+    --topbar-bg: rgba(20, 19, 17, 0.88);
+    --cta-bg: #f5ab24;
+    --cta-text: #141311;
+}
+
+html[data-layout='glass'] {
+    --bg: #0b0e14;
+    --surface: rgba(255, 255, 255, 0.08);
+    --surface-2: rgba(255, 255, 255, 0.12);
+    --panel: rgba(15, 22, 34, 0.78);
+    --border: rgba(255, 255, 255, 0.14);
+    --text: #ffffff;
+    --muted: #94a3b8;
+    --accent: #60a5fa;
+    --accent-contrast: #0b0e14;
+    --watched: #34d399;
+    --radius: 16px;
+    --topbar-bg: rgba(15, 22, 34, 0.62);
+    --cta-bg: #60a5fa;
+    --cta-text: #0b0e14;
+}
+
+html[data-layout='daylight'] {
+    --bg: #f7f6f2;
+    --surface: #ffffff;
+    --surface-2: #eae8e0;
+    --panel: rgba(255, 255, 255, 0.96);
+    --border: #e2e0d8;
+    --text: #141518;
+    --muted: #6b6a64;
+    --accent: #d98a00;
+    --accent-contrast: #ffffff;
+    --watched: #15803d;
+    --radius: 12px;
+    --topbar-bg: rgba(247, 246, 242, 0.88);
+    --cta-bg: #d98a00;
+    --cta-text: #ffffff;
+}
+
+/* Shared modern polish across all 5 concepts */
+html[data-layout] body {
+    background: var(--bg);
+    color: var(--text);
+}
+
+html[data-layout] .topbar {
+    background: var(--topbar-bg);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border-bottom: 1px solid var(--border);
+}
+
+html[data-layout] .hub-nav {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 3px;
+}
+
+html[data-layout] .hub-nav-btn {
+    border-radius: 999px;
+    color: var(--muted);
+    transition: background-color 140ms ease, color 140ms ease;
+}
+
+html[data-layout] .hub-nav-btn[aria-current='page'] {
+    background: var(--surface-2);
+    color: var(--text);
+}
+
+html[data-layout] .hub-featured {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+}
+
+html[data-layout='daylight'] .hub-featured {
+    background: #141518;
+    color: #f7f6f2;
+    border-color: #141518;
+}
+
+html[data-layout='daylight'] .hub-featured .hub-meta-line,
+html[data-layout='daylight'] .hub-featured .hub-overview {
+    color: rgba(247, 246, 242, 0.78);
+}
+
+html[data-layout='glass'] .hub-featured,
+html[data-layout='glass'] .hub-modal,
+html[data-layout='glass'] .settings-section,
+html[data-layout='glass'] .media-card {
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+}
+
+html[data-layout] .btn-play {
+    background: var(--cta-bg);
+    color: var(--cta-text);
+    border: 0;
+    border-radius: 999px;
+    font-weight: 600;
+}
+
+html[data-layout] .btn-vlc {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+}
+
+html[data-layout] .media-card {
+    border-radius: var(--radius);
+    transition: transform 160ms ease, border-color 160ms ease;
+}
+
+html[data-layout] .media-card:hover,
+html[data-layout] .media-card:focus-visible {
+    transform: translateY(-2px);
+    border-color: var(--accent);
+}
+
+html[data-layout] .media-thumb {
+    border-radius: var(--radius);
+}
+
+html[data-layout] .media-progress span {
+    background: var(--accent);
+}
+
+/* Watched checkmark badge */
+.media-badge-watched {
+    left: 8px;
+    right: auto !important;
+    background: rgba(11, 14, 18, 0.86) !important;
+    color: var(--watched, #34d399) !important;
+    border: 1px solid var(--watched, #34d399);
+    font-weight: 700;
+}
+
+.episode-watched-btn {
+    border-radius: 999px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--muted);
+    cursor: pointer;
+}
+
+.episode-watched-btn[aria-pressed='true'] {
+    color: var(--watched, #34d399);
+    border-color: var(--watched, #34d399);
+    background: rgba(52, 211, 153, 0.14);
+}

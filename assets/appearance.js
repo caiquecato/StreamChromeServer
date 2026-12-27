@@ -1,12 +1,16 @@
 (function(root){
     'use strict';
     const KEY='streamchrome.appearance.v1';
-    const LAYOUTS=['neutral','cinema','classic','studio','library','glass'];
+    const LAYOUTS=['prime','noir','amber','glass','daylight'];
+    const LEGACY_MAP={neutral:'prime',cinema:'prime',classic:'noir',studio:'amber',library:'daylight'};
     const THEMES=['dark','light'];
     const LANGUAGES=['en','pt','es'];
     function normalizePreferences(input){
         input=input&&typeof input==='object'?input:{};
-        return {layout:LAYOUTS.includes(input.layout)?input.layout:'cinema',theme:THEMES.includes(input.theme)?input.theme:'dark',language:LANGUAGES.includes(input.language)?input.language:'en'};
+        const mapped=LEGACY_MAP[input.layout]||input.layout;
+        const layout=LAYOUTS.includes(mapped)?mapped:'prime';
+        const theme=layout==='daylight'?'light':(THEMES.includes(input.theme)?input.theme:'dark');
+        return {layout,theme,language:LANGUAGES.includes(input.language)?input.language:'en'};
     }
     function readPreferences(storage){
         try{return normalizePreferences(JSON.parse(storage.getItem(KEY)));}
@@ -66,7 +70,7 @@
         function apply(){
             const previousLayout=document.documentElement.dataset.layout;
             document.documentElement.dataset.layout=preferences.layout;
-            if(previousLayout!==preferences.layout || document.body.dataset.panelOpen===undefined)document.body.dataset.panelOpen=['classic','studio','library'].includes(preferences.layout)?'true':'false';
+            if(previousLayout!==preferences.layout || document.body.dataset.panelOpen===undefined)document.body.dataset.panelOpen='false';
             document.documentElement.dataset.theme=preferences.theme;
             document.documentElement.lang=preferences.language==='pt'?'pt-BR':preferences.language;
             for(const [id,key] of [['layoutSelect','layout'],['themeSelect','theme'],['uiLanguage','language']]){

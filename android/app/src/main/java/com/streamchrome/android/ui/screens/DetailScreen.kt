@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Movie
@@ -88,6 +89,8 @@ fun DetailScreen(
     watchProgressList: List<WatchProgress>,
     favorites: List<FavoriteItem> = emptyList(),
     onToggleFavorite: (FavoriteItem) -> Unit = {},
+    watchedIds: Set<String> = emptySet(),
+    onToggleWatched: (String) -> Unit = {},
     connectedCast: ConnectedCastTarget? = null,
     onCastTargetChange: (ConnectedCastTarget?) -> Unit = {},
     onBack: () -> Unit,
@@ -172,6 +175,7 @@ fun DetailScreen(
                 ) {
                     item {
                         val isFav = favorites.any { it.imdbId == meta.imdbId && it.kind == meta.kind }
+                        val isMetaWatched = meta.imdbId in watchedIds
                         DetailHeroSection(
                             meta = meta,
                             appLanguage = appLanguage,
@@ -190,6 +194,8 @@ fun DetailScreen(
                                     )
                                 )
                             },
+                            isWatched = isMetaWatched,
+                            onToggleWatched = { onToggleWatched(meta.imdbId) },
                             connectedCast = connectedCast,
                             onOpenCast = { showAppCastDialog = true },
                             onBack = onBack,
@@ -270,6 +276,8 @@ fun DetailScreen(
                                             episode = ep,
                                             selected = state.selectedEpisode?.id == ep.id,
                                             hasProgress = progressMap.containsKey(ep.id),
+                                            watched = ep.id in watchedIds,
+                                            onToggleWatched = { onToggleWatched(ep.id) },
                                             isTv = isTv,
                                             onClick = { onSelectEpisode(ep) },
                                         )
@@ -570,6 +578,8 @@ private fun DetailHeroSection(
     horizontalPad: Dp,
     isFavorite: Boolean = false,
     onToggleFavorite: () -> Unit = {},
+    isWatched: Boolean = false,
+    onToggleWatched: () -> Unit = {},
     connectedCast: ConnectedCastTarget? = null,
     onOpenCast: () -> Unit = {},
     onBack: () -> Unit,
@@ -638,6 +648,21 @@ private fun DetailHeroSection(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FocusableCard(
+                        onClick = onToggleWatched,
+                        cornerRadius = 999.dp,
+                        containerColor = if (isWatched) palette.success.copy(alpha = 0.22f) else palette.surface.copy(alpha = 0.85f),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = if (isWatched) strings.markUnwatched else strings.markWatched,
+                            tint = if (isWatched) palette.success else palette.textPrimary,
+                            modifier = Modifier
+                                .padding(10.dp)
+                                .size(20.dp),
+                        )
+                    }
+
                     FocusableCard(
                         onClick = onToggleFavorite,
                         cornerRadius = 999.dp,
@@ -748,6 +773,8 @@ private fun EpisodeCard(
     episode: EpisodeItem,
     selected: Boolean,
     hasProgress: Boolean,
+    watched: Boolean = false,
+    onToggleWatched: () -> Unit = {},
     isTv: Boolean,
     onClick: () -> Unit,
 ) {
@@ -802,7 +829,16 @@ private fun EpisodeCard(
                         .align(Alignment.BottomStart)
                         .padding(8.dp),
                 )
-                if (hasProgress) {
+                if (watched) {
+                    BadgePill(
+                        text = "✓ ${strings.watched}",
+                        backgroundColor = palette.success.copy(alpha = 0.26f),
+                        textColor = palette.success,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp),
+                    )
+                } else if (hasProgress) {
                     BadgePill(
                         text = strings.inProgress,
                         backgroundColor = palette.success.copy(alpha = 0.22f),
@@ -831,13 +867,31 @@ private fun EpisodeCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (episode.released.isNotBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
                         text = episode.released,
                         color = palette.textMuted,
                         fontSize = 11.sp,
                         maxLines = 1,
                     )
+                    FocusableCard(
+                        onClick = onToggleWatched,
+                        cornerRadius = 999.dp,
+                        containerColor = if (watched) palette.success.copy(alpha = 0.22f) else palette.card,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = if (watched) strings.markUnwatched else strings.markWatched,
+                            tint = if (watched) palette.success else palette.textMuted,
+                            modifier = Modifier
+                                .padding(3.dp)
+                                .size(15.dp),
+                        )
+                    }
                 }
             }
         }

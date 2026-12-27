@@ -33,6 +33,7 @@ class MainActivity : ComponentActivity() {
                 val addons by vm.addons.collectAsState()
                 val progressList by vm.watchProgressList.collectAsState()
                 val favorites by vm.favorites.collectAsState()
+                val watchedIds by vm.watchedIds.collectAsState()
                 val homeState by vm.homeState.collectAsState()
                 val detailState by vm.detailState.collectAsState()
                 val settingsState by vm.settingsState.collectAsState()
@@ -52,6 +53,7 @@ class MainActivity : ComponentActivity() {
                             addons = addons,
                             continueWatching = progressList,
                             favorites = favorites,
+                            watchedIds = watchedIds,
                             connectedCast = castTarget,
                             onCastTargetChange = vm::setCastTarget,
                             onSelectKind = vm::selectKind,
@@ -95,6 +97,8 @@ class MainActivity : ComponentActivity() {
                             watchProgressList = progressList,
                             favorites = favorites,
                             onToggleFavorite = vm::toggleFavorite,
+                            watchedIds = watchedIds,
+                            onToggleWatched = vm::toggleWatched,
                             connectedCast = castTarget,
                             onCastTargetChange = vm::setCastTarget,
                             onBack = { navController.popBackStack() },
