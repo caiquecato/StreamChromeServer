@@ -12,8 +12,8 @@ android {
         applicationId = "com.streamchrome.android"
         minSdk = 24
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.2.16"
+        versionCode = 20
+        versionName = "1.2.17"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

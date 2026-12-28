@@ -622,28 +622,14 @@ private fun HomeTopBar(
                 cornerRadius = 999.dp,
                 containerColor = palette.surface,
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = if (isWide) 13.dp else 10.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = strings.settings,
-                        tint = palette.textPrimary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    if (isWide) {
-                        Text(
-                            text = strings.settings,
-                            color = palette.textPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                }
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = strings.settings,
+                    tint = palette.textPrimary,
+                    modifier = Modifier
+                        .padding(10.dp)
+                        .size(20.dp),
+                )
             }
         }
 
