@@ -178,10 +178,10 @@ fun DetailScreen(
                         model = ambientBg,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        alpha = 0.58f,
+                        alpha = 0.90f,
                         modifier = Modifier
                             .fillMaxSize()
-                            .let { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) it.blur(55.dp) else it },
+                            .let { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) it.blur(40.dp) else it },
                     )
                     Box(
                         modifier = Modifier
@@ -189,9 +189,9 @@ fun DetailScreen(
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        Color(0x880B0E14),
-                                        Color(0xBA0B0E14),
-                                        Color(0xDE0B0E14),
+                                        Color(0x3D0B0E14),
+                                        Color(0x6E0B0E14),
+                                        Color(0xB80B0E14),
                                     )
                                 )
                             ),

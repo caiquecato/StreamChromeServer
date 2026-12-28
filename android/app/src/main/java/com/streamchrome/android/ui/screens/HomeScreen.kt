@@ -184,10 +184,10 @@ fun HomeScreen(
                     model = bg,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    alpha = 0.62f,
+                    alpha = 0.90f,
                     modifier = Modifier
                         .fillMaxSize()
-                        .let { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) it.blur(55.dp) else it },
+                        .let { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) it.blur(40.dp) else it },
                 )
             }
             Box(
@@ -196,9 +196,9 @@ fun HomeScreen(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color(0x990B0E14),
-                                Color(0xBA0B0E14),
-                                Color(0xD80B0E14),
+                                Color(0x420B0E14),
+                                Color(0x6E0B0E14),
+                                Color(0xB50B0E14),
                             )
                         )
                     ),
@@ -583,7 +583,7 @@ private fun HomeTopBar(
                         keyboard?.hide()
                         onSearchClear()
                     },
-                    modifier = Modifier.width(320.dp),
+                    modifier = Modifier.width(236.dp),
                 )
             } else {
                 FocusableCard(
@@ -639,6 +639,8 @@ private fun HomeTopBar(
                             color = palette.textPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
