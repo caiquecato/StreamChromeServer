@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -56,6 +57,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlin.random.Random
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -136,12 +138,32 @@ fun HomeScreen(
     var showCastDialog by rememberSaveable { mutableStateOf(false) }
     var showFavoritesTab by rememberSaveable { mutableStateOf(false) }
     var heroIndex by rememberSaveable { mutableIntStateOf(0) }
-    val heroPool = if (!showFavoritesTab && state.appliedSearch.isEmpty()) state.items.take(8) else emptyList()
-    LaunchedEffect(heroPool.size) {
+    val heroPool = if (showFavoritesTab) {
+        favorites.map { fav ->
+            MediaItem(
+                imdbId = fav.imdbId,
+                kind = fav.kind,
+                title = fav.title,
+                year = fav.year,
+                imdbRating = fav.imdbRating,
+                poster = fav.poster,
+            )
+        }
+    } else if (state.appliedSearch.isEmpty()) {
+        state.items.take(12)
+    } else {
+        emptyList()
+    }
+    LaunchedEffect(showFavoritesTab, state.kind, heroPool.size) {
+        if (heroPool.isNotEmpty()) {
+            heroIndex = Random.nextInt(heroPool.size)
+        }
         if (heroPool.size > 1) {
             while (true) {
                 delay(7000L)
-                heroIndex = (heroIndex + 1) % heroPool.size
+                var next = Random.nextInt(heroPool.size)
+                if (next == heroIndex) next = (next + 1) % heroPool.size
+                heroIndex = next
             }
         }
     }
@@ -157,15 +179,17 @@ fun HomeScreen(
             .background(palette.background),
     ) {
         if (preferences.style == AppearanceStyle.GLASS && !heroBgUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = heroBgUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alpha = 0.62f,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .let { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) it.blur(55.dp) else it },
-            )
+            Crossfade(targetState = heroBgUrl, label = "ambientBackdrop") { bg ->
+                AsyncImage(
+                    model = bg,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alpha = 0.62f,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .let { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) it.blur(55.dp) else it },
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -285,7 +309,7 @@ fun HomeScreen(
             }
         }
 
-        // Featured Cinematic Hero Carousel (rotates every 7s + manual prev/next)
+        // Featured Cinematic Hero (rotates randomly every 7s across popular or favorites)
         if (heroItem != null) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 FeaturedHeroBanner(
@@ -293,10 +317,6 @@ fun HomeScreen(
                     style = preferences.style,
                     isTv = isTv,
                     isWatched = heroItem.imdbId in watchedIds,
-                    heroIndex = heroIndex % heroPool.size,
-                    heroCount = heroPool.size,
-                    onPrev = { heroIndex = (heroIndex - 1 + heroPool.size) % heroPool.size },
-                    onNext = { heroIndex = (heroIndex + 1) % heroPool.size },
                     onClick = { onOpenTitle(heroItem.kind, heroItem.imdbId, null) },
                 )
             }
@@ -717,10 +737,6 @@ private fun FeaturedHeroBanner(
     style: AppearanceStyle,
     isTv: Boolean,
     isWatched: Boolean,
-    heroIndex: Int = 0,
-    heroCount: Int = 1,
-    onPrev: () -> Unit = {},
-    onNext: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     val palette = LocalAppPalette.current
@@ -914,36 +930,6 @@ private fun FeaturedHeroBanner(
                                 backgroundColor = Color(0xCC0D1B12),
                                 textColor = Color(0xFF4ADE80),
                             )
-                        }
-                    }
-                }
-                if (heroCount > 1) {
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(10.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Color(0x99000000))
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        IconButton(
-                            onClick = onPrev,
-                            modifier = Modifier.size(20.dp),
-                        ) {
-                            Text("‹", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Text(
-                            text = "${heroIndex + 1}/$heroCount",
-                            color = Color(0xFFE5E7EB),
-                            fontSize = 10.sp,
-                        )
-                        IconButton(
-                            onClick = onNext,
-                            modifier = Modifier.size(20.dp),
-                        ) {
-                            Text("›", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
