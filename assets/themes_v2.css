@@ -86,8 +86,8 @@ html[data-layout='amber'] {
 html[data-layout='glass'] {
     color-scheme: dark;
     --bg-base: #0b0e14;
-    --bg-surface: rgba(16, 21, 32, 0.76);
-    --bg-card: rgba(22, 29, 44, 0.80);
+    --bg-surface: rgba(16, 21, 32, 0.48);
+    --bg-card: rgba(22, 29, 44, 0.50);
     --field: rgba(255, 255, 255, 0.10);
     --border: rgba(255, 255, 255, 0.16);
     --text-main: #ffffff;
@@ -485,7 +485,7 @@ html[data-layout='amber'] .hub-featured-info {
 
 /* ========== SHELVES & CARDS ========== */
 html[data-layout='glass'] .hub-section {
-    background: rgba(18, 22, 32, 0.64) !important;
+    background: rgba(18, 22, 32, 0.52) !important;
     border: 1px solid rgba(255, 255, 255, 0.14) !important;
     border-radius: 22px !important;
     padding: 20px 22px !important;
@@ -496,16 +496,16 @@ html[data-layout='glass'] .hub-section {
 
 /* Readable modal backdrop and frosted glass sheet */
 html[data-layout='glass'] .hub-modal-backdrop {
-    background: rgba(7, 10, 16, 0.68) !important;
-    backdrop-filter: blur(18px) !important;
-    -webkit-backdrop-filter: blur(18px) !important;
+    background: rgba(7, 10, 16, 0.42) !important;
+    backdrop-filter: blur(20px) !important;
+    -webkit-backdrop-filter: blur(20px) !important;
 }
 html[data-layout='glass'] .hub-modal {
-    background: rgba(16, 21, 32, 0.88) !important;
+    background: rgba(16, 21, 32, 0.62) !important;
     border: 1px solid rgba(255, 255, 255, 0.18) !important;
-    backdrop-filter: blur(36px) !important;
-    -webkit-backdrop-filter: blur(36px) !important;
-    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.56) !important;
+    backdrop-filter: blur(32px) saturate(1.35) !important;
+    -webkit-backdrop-filter: blur(32px) saturate(1.35) !important;
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.48) !important;
 }
 
 /* High-contrast native dropdowns on Windows Chromium */
