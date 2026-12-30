@@ -84,13 +84,14 @@ html[data-layout='amber'] {
 }
 
 html[data-layout='glass'] {
+    color-scheme: dark;
     --bg-base: #0b0e14;
-    --bg-surface: rgba(255, 255, 255, 0.07);
-    --bg-card: rgba(255, 255, 255, 0.10);
-    --field: rgba(255, 255, 255, 0.08);
+    --bg-surface: rgba(16, 21, 32, 0.76);
+    --bg-card: rgba(22, 29, 44, 0.80);
+    --field: rgba(255, 255, 255, 0.10);
     --border: rgba(255, 255, 255, 0.16);
     --text-main: #ffffff;
-    --text-muted: rgba(226, 232, 240, 0.72);
+    --text-muted: rgba(226, 232, 240, 0.78);
     --focus: #ffffff;
     --accent: #60a5fa;
     --accent-hover: #93c5fd;
@@ -484,13 +485,52 @@ html[data-layout='amber'] .hub-featured-info {
 
 /* ========== SHELVES & CARDS ========== */
 html[data-layout='glass'] .hub-section {
-    background: rgba(18, 22, 32, 0.44) !important;
+    background: rgba(18, 22, 32, 0.64) !important;
     border: 1px solid rgba(255, 255, 255, 0.14) !important;
     border-radius: 22px !important;
     padding: 20px 22px !important;
     backdrop-filter: blur(28px) !important;
     -webkit-backdrop-filter: blur(28px) !important;
     box-shadow: 0 18px 44px rgba(0, 0, 0, 0.24) !important;
+}
+
+/* Readable modal backdrop and frosted glass sheet */
+html[data-layout='glass'] .hub-modal-backdrop {
+    background: rgba(7, 10, 16, 0.68) !important;
+    backdrop-filter: blur(18px) !important;
+    -webkit-backdrop-filter: blur(18px) !important;
+}
+html[data-layout='glass'] .hub-modal {
+    background: rgba(16, 21, 32, 0.88) !important;
+    border: 1px solid rgba(255, 255, 255, 0.18) !important;
+    backdrop-filter: blur(36px) !important;
+    -webkit-backdrop-filter: blur(36px) !important;
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.56) !important;
+}
+
+/* High-contrast native dropdowns on Windows Chromium */
+html[data-layout='prime'],
+html[data-layout='noir'],
+html[data-layout='amber'] {
+    color-scheme: dark;
+}
+html[data-layout='daylight'] {
+    color-scheme: light;
+}
+html[data-layout] select {
+    background-color: var(--bg-card) !important;
+    color: var(--text-main) !important;
+    border: 1px solid var(--border) !important;
+}
+html[data-layout] select option,
+html[data-layout] select optgroup {
+    background-color: #141923 !important;
+    color: #f5f7fa !important;
+}
+html[data-layout='daylight'] select option,
+html[data-layout='daylight'] select optgroup {
+    background-color: #ffffff !important;
+    color: #141518 !important;
 }
 html[data-layout='amber'] .hub-section {
     border-top: 1px solid #2c2823;
